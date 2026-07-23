@@ -1,0 +1,427 @@
+import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Glossary } from '@/components/glossary';
+
+# Pytorch의 nn.Embedding
+- Pytorch의 Embedding Layer는 word2vec과 마찬가지로 word embedding vector를 찾는 **Lookup Table**이다.
+    - 단어의 **정수의 고유 index**가 입력으로 들어오면 Embedding Layer의 **그 index의 Vector**를 출력한다.
+    - 모델이 학습되는 동안 모델이 풀려는 문제에 맞는 값으로 Embedding Layer의 vector들이 업데이트 된다.
+    - Word2Vec의 embedding vector 학습을 nn.Embedding은 자신이 포함된 모델을 학습 하는 과정에서 한다고 생각하면 된다.
+
+<InteractiveEditor 
+  referenceCode={"import torch\nimport torch.nn as nn\n\nembedding_layer = nn.Embedding(\n    # vocab size(총 어휘수). 20_000개 단어(토큰) 에 대한 embedding vector를 만들겠다.\n    num_embeddings=20_000, \n    embedding_dim=100, # embedding vector의 차원수. 하나의 토큰을 몇개의 숫자로 분산표현할 것인지.\n    padding_idx=0 # Padding 토큰(<PAD>)의 어휘사전에서의 index. -> 학습하지 않는다.\n)\n\n# 20_000 x 100 짜리 Embedding Vector 를 생성."}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"w = embedding_layer.weight\nprint(w.shape)"}
+  expectedOutput={"torch.Size([20000, 100])\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"x = [20, 70, 100, 0, 0] # 토큰 id\nev = embedding_layer.weight[[20, 70, 100, 0, 0]]\nev.shape\nev"}
+  expectedOutput={"tensor([[ 0.6431, -1.1015,  1.3374, -0.3908,  0.2653,  1.8354,  2.3089,  0.7033,\n          0.8281,  1.1000,  0.7790,  0.5364, -0.2594, -0.0047,  0.7638,  1.3599,\n          0.9306, -2.0402,  1.5513,  0.1208,  1.3861, -0.3733, -0.1991,  0.4196,\n         -0.6672, -0.4204,  0.0857, -1.5419,  1.5014, -0.1132,  1.1477, -1.8497,\n         -0.9289,  0.7336, -1.0624,  0.3046,  0.4113, -0.1806, -0.6757,  1.5268,\n         -1.7036, -0.6520, -0.2240, -0.8171,  1.9469, -1.3430, -0.7493, -2.5917,\n         -0.6832, -1.3646, -0.5088,  0.8135,  0.7528, -1.3304, -1.1537,  0.5348,\n          0.1276, -1.0931,  0.3192,  0.2788,  2.1269, -0.7116, -0.3601,  0.8629,\n          0.7296,  0.6977, -1.4387, -0.1955, -1.2533,  1.0484,  1.6758, -0.8977,\n          1.0000,  0.9823, -1.4750, -0.9995,  0.8258, -0.4636, -2.2454, -1.6974,\n         -0.9625, -1.0214,  0.5485, -0.0044,  1.8104,  1.0673, -0.5269,  0.6582,\n         -0.2769,  0.3431, -0.9813,  0.0881,  0.6692,  0.4543,  0.6941, -0.6493,\n         -0.3452,  0.5614,  0.3936, -0.7480],\n        [-0.0920,  1.0623, -1.1548,  1.0984, -1.2762, -0.5461, -1.3830,  1.0234,\n          1.2687,  1.6440,  0.5491, -0.8314,  0.5026,  0.9607,  0.4185,  0.1307,\n          0.2178,  0.5989, -1.1120, -1.4230,  0.5171,  1.0818, -1.1748, -0.8186,\n         -1.3575, -0.7212,  1.8102,  0.2847, -0.3626,  1.3683, -1.8653,  1.3338,\n         -0.7881, -1.3149,  1.3708, -1.2735, -0.5514, -0.1488,  0.7481, -0.9757,\n         -0.4631, -0.5736,  0.0677, -1.6323, -0.7728,  0.8032,  0.2360, -2.5426,\n         -1.3752,  0.3111, -0.9829,  1.5882, -0.1354, -1.6653, -0.2934, -1.0951,\n          1.5180, -0.8126, -0.9433, -0.9166,  0.7384,  0.0643,  1.1931,  1.1033,\n         -0.4342, -0.5673, -0.5552, -1.1719, -0.5401,  0.9301, -0.1335, -1.1244,\n         -0.3234,  0.8812,  1.6949, -1.1581, -1.0842, -0.8862,  1.6141,  0.2099,\n         -1.3776,  0.8118, -0.3667, -0.0071, -1.6201, -0.9129,  0.0808, -0.8935,\n         -1.1880,  0.6891,  1.3682,  0.5775,  0.9091,  2.3166,  0.7789, -1.5400,\n          1.0708,  0.9584,  0.0075, -0.1629],\n        [-0.7248, -0.3210,  0.8451,  1.1197, -1.2763,  0.4653, -0.7164,  1.1502,\n          1.1509,  0.5608,  0.8317,  0.2691,  0.4783,  0.6183,  0.8264, -0.6040,\n         -0.3807, -0.3123,  0.7710,  0.0788, -0.0649,  0.4728, -0.5033,  0.9786,\n         -0.4041, -0.3320,  0.0951, -1.4646, -1.2292, -1.5493,  0.7160, -0.7591,\n          1.3294,  1.7071,  1.3316,  0.3132,  2.2929,  2.2443, -0.6968, -0.2670,\n          0.4752,  0.8231, -1.4184, -0.2762,  0.2590, -0.9341, -0.3413, -0.0715,\n         -0.9395, -0.4177,  0.1668,  0.9255,  0.3130,  0.5274, -1.8534, -0.0686,\n         -0.8503, -0.2597, -0.5639,  1.7827, -1.4562,  0.4735, -1.2388, -0.0489,\n          1.5864, -0.6301, -0.5278,  0.2723, -0.3585, -0.0421, -1.3849,  0.0840,\n         -1.0019, -0.2796, -0.4421, -0.6139,  1.2432,  0.7799,  0.4795, -1.0005,\n         -0.9032,  1.1512,  0.7381,  0.6523, -0.3214, -1.0212, -0.2710,  1.3524,\n          0.8791, -0.6003,  0.7111,  1.3880, -2.0051, -0.4894, -0.5204, -0.5152,\n          0.0565, -1.3390,  0.4067,  0.9233],\n        [ 0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000],\n        [ 0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,  0.0000,\n          0.0000,  0.0000,  0.0000,  0.0000]], grad_fn=<IndexBackward0>)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"w[5]"}
+  expectedOutput={"tensor([ 0.3716, -0.5006,  0.6702,  1.0042,  0.1544,  1.6477,  0.4077,  1.1085,\n         0.6697,  1.0695,  0.5297, -0.1457,  0.9848, -0.6942, -0.1668, -0.2842,\n        -0.4756,  0.3550, -0.2475,  0.5996, -1.1626,  1.1599, -1.2952, -0.6387,\n        -0.1841,  1.9101, -0.7178, -0.3600,  0.3250,  1.0582,  0.5281, -0.4982,\n         0.3580, -0.2826,  1.8434, -2.1758,  0.5288, -1.4488, -0.0173, -0.1811,\n         1.6543,  0.2753, -1.1851, -0.6022, -0.3410, -0.9648, -0.8108,  1.8984,\n        -0.5421, -1.3848, -0.3184, -0.0368,  1.1871, -0.2942,  0.2684,  0.4560,\n        -0.0309, -0.3332, -1.0282,  0.8087,  0.6984, -0.9591, -0.7219, -1.5334,\n        -1.3840,  0.4692, -0.5051,  1.5874,  1.2894, -0.7316,  1.1780, -0.9230,\n        -1.5479,  0.7871, -0.9582, -0.8637, -0.4089, -0.1803, -0.2713, -0.7617,\n        -0.0246,  0.6552, -1.5563,  1.9324,  0.7660, -0.8552, -1.7201, -1.0251,\n        -0.6138,  0.9116,  0.1505, -0.5851, -1.2767,  2.2636, -0.6764,  0.6773,\n         0.1171,  0.1571, -0.4656, -1.6681], grad_fn=<SelectBackward0>)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 3번 토큰 단어의 embedding vector를 조회\nw[2]"}
+  expectedOutput={"tensor([ 1.2512e+00, -8.1506e-01,  1.1044e+00, -2.8049e-01,  2.7192e-01,\n         2.0772e+00, -5.3157e-01,  6.6327e-01,  5.8969e-01, -1.6927e+00,\n        -4.9193e-01,  5.2730e-01, -6.3229e-01, -5.8621e-01, -4.6274e-01,\n        -1.7580e+00,  1.7181e+00, -1.7322e+00,  2.7590e-01,  2.3122e+00,\n         1.8440e-01, -1.2293e+00,  7.3499e-01,  2.3729e-01, -6.2240e-01,\n         6.7577e-01, -8.0752e-01,  1.5321e+00,  1.7209e+00, -1.4280e+00,\n         8.5438e-01, -4.4018e-01,  1.9349e+00, -8.4182e-01,  6.7214e-01,\n        -8.6684e-01, -7.4249e-01, -1.5268e-01, -1.8034e-03,  2.1292e-01,\n         8.8089e-01,  1.2166e-01, -5.2688e-01,  5.9620e-01, -5.0646e-01,\n         1.0189e-01,  1.4987e+00, -1.3700e+00,  7.0703e-02, -7.4267e-01,\n        -1.5145e-01,  1.5106e+00,  1.3907e+00, -1.7229e+00,  6.5214e-01,\n        -5.0625e-01,  4.5658e-01,  2.1433e+00, -2.3189e-01, -2.9001e+00,\n        -1.2482e+00, -1.9070e+00,  8.7840e-01, -1.5528e+00,  8.1359e-01,\n         7.2712e-01,  1.3390e-01,  1.0425e+00,  5.3078e-03, -7.5438e-01,\n        -4.6609e-01,  1.6083e+00, -3.6069e-01,  2.4435e-01, -6.5947e-03,\n         5.1890e-01,  1.2252e-01, -5.9705e-01, -1.3441e+00,  4.8177e-01,\n        -1.3815e+00,  2.0190e+00, -7.6075e-01,  9.5524e-01,  1.6499e+00,\n         1.0984e+00,  5.6182e-01,  1.3041e+00,  2.0047e+00, -3.8492e-01,\n         3.6740e-01,  1.5696e+00, -1.8788e+00,  1.2494e+00, -8.1207e-01,\n        -3.1251e-01, -2.1705e+00,  4.4198e-01,  5.6639e-01, -3.5994e-01],\n       grad_fn=<SelectBackward0>)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 0번 토큰 - <pad>\nw[0]"}
+  expectedOutput={"tensor([0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,\n        0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,\n        0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,\n        0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0., 0.,\n        0., 0., 0., 0.], grad_fn=<SelectBackward0>)"}
+  whyMessage=""
+/>
+
+# 네이버 영화 댓글 감성분석(Sentiment Analysis)
+
+## 감성분석(Sentiment Analysis) 이란
+입력된 텍스트가 **긍적적인 글**인지 **부정적인**인지 또는 **중립적인** 글인지 분석하는 것을 감성(감정) 분석이라고 한다.   
+이를 통해 기업이 고객이 자신들의 기업 또는 제품에 대해 어떤 의견을 가지고 있는지 분석한다.
+
+# Dataset, DataLoader 생성
+
+## Korpora에서 Naver 영화 댓글 dataset 가져오기
+- Korpora: https://github.com/ko-nlp/Korpora
+- NSMC: http://github.com/e9t/nsmc/
+    - input: 영화댓글
+    - output: 0(부정적댓글), 1(긍정적댓글)
+### API
+- **corpus 가져오기**
+    - `Korpora.load('nsmc')`
+- **text/label 조회**
+    - `corpus.get_all_texts()` : 전체 corpus의 text들을 tuple로 반환
+    - `corpus.get_all_labels()`: 전체 corpus의 label들을 list로 반환
+- **train/test set 나눠서 조회**
+    - `corpus.train`
+    - `corpus.test`
+    - `LabeledSentenceKorpusData` 객체에 text와 label들을 담아서 제공.
+        - `LabeledSentenceKorpusData.texts`: text들 tuple로 반환.
+        - `LabeledSentenceKorpusData.labels`: label들 list로 반환.
+
+## 데이터 로딩
+
+<InteractiveEditor 
+  referenceCode={"from Korpora import Korpora\ncorpus = Korpora.load(\"nsmc\")"}
+  expectedOutput={"\n    Korpora 는 다른 분들이 연구 목적으로 공유해주신 말뭉치들을\n    손쉽게 다운로드, 사용할 수 있는 기능만을 제공합니다.\n\n    말뭉치들을 공유해 주신 분들에게 감사드리며, 각 말뭉치 별 설명과 라이센스를 공유 드립니다.\n    해당 말뭉치에 대해 자세히 알고 싶으신 분은 아래의 description 을 참고,\n    해당 말뭉치를 연구/상용의 목적으로 이용하실 때에는 아래의 라이센스를 참고해 주시기 바랍니다.\n\n    # Description\n    Author : e9t@github\n    Repository : https://github.com/e9t/nsmc\n    References : www.lucypark.kr/docs/2015-pyconkr/#39\n\n    Naver sentiment movie corpus v1.0\n    This is a movie review dataset in the Korean language.\n    Reviews were scraped from Naver Movies.\n\n    The dataset construction is based on the method noted in\n    [Large movie review dataset][^1] from Maas et al., 2011.\n\n    [^1]: http://ai.stanford.edu/~amaas/data/sentiment/\n\n    # License\n    CC0 1.0 Universal (CC0 1.0) Public Domain Dedication\n    Details in https://creativecommons.org/publicdomain/zero/1.0/\n\n[Korpora] Corpus `nsmc` is already installed at C:\\Users\\Playdata\\Korpora\\nsmc\\ratings_train.txt\n[Korpora] Corpus `nsmc` is already installed at C:\\Users\\Playdata\\Korpora\\nsmc\\ratings_test.txt\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"all_text = corpus.get_all_texts()\nall_label = corpus.get_all_labels() \n\nall_text[:5]"}
+  expectedOutput={"('아 더빙.. 진짜 짜증나네요 목소리',\n '흠...포스터보고 초딩영화줄....오버연기조차 가볍지 않구나',\n '너무재밓었다그래서보는것을추천한다',\n '교도소 이야기구먼 ..솔직히 재미는 없다..평점 조정',\n '사이몬페그의 익살스런 연기가 돋보였던 영화!스파이더맨에서 늙어보이기만 했던 커스틴 던스트가 너무나도 이뻐보였다')"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"all_label[:5] # 0: 부정적, 1: 긍정적"}
+  expectedOutput={"[0, 1, 0, 0, 1]"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"len(all_text)"}
+  expectedOutput={"200000"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# train/test set 조회\ncorpus.train"}
+  expectedOutput={"NSMC.train: size=150000\n  - NSMC.train.texts : list[str]\n  - NSMC.train.labels : list[int]"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"corpus.test\ncorpus.test.texts[:5]\n# corpus.test.labels[:5]"}
+  expectedOutput={"('굳 ㅋ',\n 'GDNTOPCLASSINTHECLUB',\n '뭐야 이 평점들은.... 나쁘진 않지만 10점 짜리는 더더욱 아니잖아',\n '지루하지는 않은데 완전 막장임... 돈주고 보기에는....',\n '3D만 아니었어도 별 다섯 개 줬을텐데.. 왜 3D로 나와서 제 심기를 불편하게 하죠??')"}
+  whyMessage=""
+/>
+
+## 토큰화
+1. 형태소 단위 token화
+    - konlpy로 token화 한 뒤 다시 한 문장으로 만든다.
+2. 1에서 처리한 corpus를 BPE 로 token화
+   
+### 전처리 함수
+
+#### 형태소 단위 분절
+
+<InteractiveEditor 
+  referenceCode={"from kiwipiepy import Kiwi\nimport string\nimport re\n\nkiwi = Kiwi()\ndef text_preprocessing(text):\n    \"\"\"\n    1. 영문 -> 소문자로 변환\n    2. 구두점 제거\n    3. 형태소 기반 토큰화\n    4. 형태소로 토큰화 한 뒤 다시 하나의 문자열로 묶어서 반환.\n    \"\"\"\n    # 1.\n    text = text.lower()\n    # 2. 특수문자 -> 공백\n    text = re.sub(rf\"[{string.punctuation}]\", \" \", text)\n    # 3. \n    text = [token.lemma for token in kiwi.tokenize(text)]\n    # 4. \n    return \" \".join(text)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"print(all_text[20])\ntext_preprocessing(all_text[20])"}
+  expectedOutput={"나름 심오한 뜻도 있는 듯. 그냥 학생이 선생과 놀아나는 영화는 절대 아님\n'나름 심오 하 ᆫ 뜻 도 있다 는 듯 그냥 학생 이 선생 과 놀아나다 는 영화 는 절대 아니다 ᆷ'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"import string \nstring.punctuation"}
+  expectedOutput={"'!\"#$%&\\'()*+,-./:;<=>?@[\\\\]^_`{|}~'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"### 전처리\ntrain_inputs = [text_preprocessing(txt) for txt in corpus.train.texts] # trainset 댓글-전처리\ntest_inputs = [text_preprocessing(txt) for txt in corpus.test.texts] # testset 댓글-전처리\n\ntrain_labels = corpus.train.labels\ntest_labels = corpus.test.labels"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 피클로 저장\nimport os\nos.makedirs(\"data/nsmc\", exist_ok=True)\n\ntrain_data = {\"text\": train_inputs, \"label\": train_labels}\ntest_data = {\"text\": test_inputs, \"label\": test_labels}\n\nimport pickle \nwith open(\"data/nsmc/preprocessing_train.pkl\", 'wb') as fo:\n    pickle.dump(train_data, fo)\n\nwith open(\"data/nsmc/preprocessing_test.pkl\", 'wb') as fo:\n    pickle.dump(test_data, fo)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"import pickle\nwith open(\"data/nsmc/preprocessing_train.pkl\", \"rb\") as fi:\n    train_data = pickle.load(fi)\n\nwith open(\"data/nsmc/preprocessing_test.pkl\", \"rb\") as fi:\n    test_data = pickle.load(fi)\n\ntrain_inputs, train_labels = train_data[\"text\"], train_data[\"label\"]\ntest_inputs, test_labels = test_data['text'], test_data[\"label\"]"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토큰화를 위해서 text 병합\nall_inputs = train_inputs + test_inputs"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+### 토큰화
+- Subword 방식 토큰화 적용
+- Byte Pair Encoding 방식으로 huggingface tokenizer 사용
+    - BPE: 토큰을 글자 단위로 나눈뒤 가장 자주 등장하는 글자 쌍(byte paire)를 찾아 합친뒤 어휘사전에 추가한다.
+    - https://huggingface.co/docs/tokenizers/quicktour
+    - `pip install tokenizers`
+
+<InteractiveEditor 
+  referenceCode={"from tokenizers import Tokenizer\nfrom tokenizers.models import BPE\nfrom tokenizers.pre_tokenizers import Whitespace\nfrom tokenizers.trainers import BpeTrainer\n\nvocab_size = 30_000\n\ntokenizer = Tokenizer(\n    BPE(unk_token=\"<unk>\")\n)\ntokenizer.pre_tokenizer = Whitespace()\ntrainer = BpeTrainer(\n    vocab_size=vocab_size,\n    min_frequency=5,\n    special_tokens=[\"<unk>\", \"<pad>\"], # id: 0-<unk>, 1-<pad>\n    continuing_subword_prefix=\"##\"\n)\n\n# 학습데이터가 list[doc]\ntokenizer.train_from_iterator(all_inputs, trainer=trainer)\n# 학습데이터가 파일: tokenizer.train([파일경로], ..)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 저장\nimport os\nos.makedirs(\"saved_model/nsmc/lstm\", exist_ok=True)\ntokenizer.save(\"saved_model/nsmc/lstm/bpe_tokenizer.json\")\n# Tokenizer.from_file(경로) - 로드"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 총 어휘수\ntokenizer.get_vocab_size()"}
+  expectedOutput={"24855"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"idx = 120\nprint(all_inputs[idx])\nencoding = tokenizer.encode(all_inputs[idx])\n# encoding\nprint(\"토큰 ID\")\nprint(encoding.ids)\nprint(\"토큰 문자열\")\nprint(encoding.tokens)\n"}
+  expectedOutput={"중국인 특유 의 과장 허풍 있다 어 보이다 려고 안간힘 쓰다 ᆫ 노력 은 가상 하 나 고증 과 현실감 떨어지다 는 설정 이 거북 스럽 다 도대체 그 들 은 왜 이렇다 게 까지 스스로 를 과대 포장 하 는 것 이다 ᆫ지\n토큰 ID\n[9204, 6157, 2149, 6684, 17566, 5257, 1978, 5342, 5540, 1937, 3276, 3683, 5374, 59, 6094, 2135, 9046, 2815, 810, 8023, 622, 7397, 5575, 920, 5653, 2152, 7238, 5366, 946, 5643, 670, 1059, 2135, 2065, 5349, 580, 5313, 6771, 1284, 7760, 6372, 2815, 920, 574, 5251, 5332]\n토큰 문자열\n['중국인', '특유', '의', '과장', '허풍', '있다', '어', '보이다', '려고', '안', '##간', '##힘', '쓰다', 'ᆫ', '노력', '은', '가상', '하', '나', '고증', '과', '현실감', '떨어지다', '는', '설정', '이', '거북', '스럽', '다', '도대체', '그', '들', '은', '왜', '이렇다', '게', '까지', '스스로', '를', '과대', '포장', '하', '는', '것', '이다', 'ᆫ지']\n"}
+  whyMessage=""
+/>
+
+## Dataset, DataLoader 생성
+
+<InteractiveEditor 
+  referenceCode={"import torch\nfrom torch.utils.data import Dataset, DataLoader\n\nclass NSMCDataset(Dataset):\n    def __init__(self, texts, labels, max_length, tokenizer):\n        \"\"\"\n        texts: list - 댓글 리스트. 리스트에 댓글들을 담아서 받는다. [\"댓글\", \"댓글\", ...]\n        labels: list - Label 리스트. (댓글의 긍부정 여부 - 긍정: 1, 부정: 0)\n        max_length: int: 개별 댓글의 최대 token 개수. 모든 댓글의 토큰수를 max_length에 맞춘다.\n        tokenizer: tokenizers.Tokenizer\n        \"\"\"\n        self.max_length = max_length \n        self.tokenizer = tokenizer\n        self.labels = labels\n        # text는 토큰화해서 저장.\n        self.texts = [\n            self.__pad_token_sequences(self.tokenizer.encode(txt).ids) for txt in texts\n        ]\n\n    ###########################################################################################\n    # id로 구성된 개별 문장 token list를 받아서 패딩 추가 [20, 2, 1] => [20, 2, 1, 0, 0, 0, ..]\n    ############################################################################################\n    def __pad_token_sequences(self, token_sequences):\n        \"\"\"\n        token id로 구성된 개별 문서(댓글)의 token_id list를 받아서 max_length 길이에 맞추는 메소드\n        max_length 보다 토큰수가 적으면 Padding 토큰 추가, 많으면 max_length 크기로 줄인다.\n            ex) max_length=5 이고 pad토큰 id가 0이라면\n                [20, 2, 1] => [20, 2, 1, 0, 0]\n                [20, 21, 30, 34, 60, 17, 21, 33] -> [20, 21, 30, 34, 60]\n        \"\"\"\n        # 1. <pad> 토큰 id를 조회\n        pad_token_id = self.tokenizer.token_to_id(\"<pad>\")\n\n        # 2. 입력 문서의 토큰 수\n        seq_len = len(token_sequences)\n\n        # 3. max_length 길이에 토큰수를 맞추기.\n        if self.max_length < seq_len: # 많은 경우\n            result = token_sequences[:self.max_length]\n        else: # 모자란 경우\n            result = token_sequences + ([pad_token_id] * (self.max_length - seq_len))\n\n        return result\n\n\n        \n    def __len__(self):\n        \"\"\"총 데이터 수를 반환. len(dataset) 호출시 반환값\"\"\"\n        return len(self.labels)\n\n    def __getitem__(self, idx):\n        \"\"\"\n        idx 번째 text와 label을 학습 가능한 type으로 변환해서 반환\n        Parameter\n            idx: int 조회할 index\n        Return\n            tuple: (torch.LongTensor, torch.FloatTensor) \n                    - x: 댓글 토큰_id 를 LongTensor(int64), y: 정답 Label을 FloatTensor(float32)\n        \"\"\"\n        # self.texts : list[list]\n        # self.labels: list[int]\n        X = torch.tensor(self.texts[idx], dtype=torch.int64)\n        y = torch.tensor(self.labels[idx], dtype=torch.float32).unsqueeze(dim=-1)\n\n        return X, y\n    "}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"##### DataSet 생성\nmax_length = 30\ntrainset = NSMCDataset(train_inputs, train_labels, max_length, tokenizer)\ntestset = NSMCDataset(test_inputs, test_labels, max_length, tokenizer)\n\nlen(trainset), len(testset)"}
+  expectedOutput={"(150000, 50000)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 테스트\nc, l = trainset[3]\nc, l"}
+  expectedOutput={"(tensor([11675,  5379,  5251,  8990,  5502,  5264,   920,  5258,   946,  5291,\n          8201,     1,     1,     1,     1,     1,     1,     1,     1,     1,\n             1,     1,     1,     1,     1,     1,     1,     1,     1,     1]),\n tensor([0.]))"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"tokenizer.decode(list(c))"}
+  expectedOutput={"'교도소 이야기 이다 구먼 솔직히 재미 는 없다 다 평점 조정'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"######## DataLoader\nbatch_size = 100\ntrain_loader = DataLoader(trainset, batch_size=batch_size, shuffle=True, drop_last=True)\ntest_loader = DataLoader(testset, batch_size=batch_size)\n\nlen(train_loader), len(test_loader)"}
+  expectedOutput={"(1500, 500)"}
+  whyMessage=""
+/>
+
+# 모델링
+- Embedding Layer를 이용해 Word Embedding Vector를 추출한다.
+- LSTM을 이용해 Feature 추출
+- Linear + Sigmoid로 댓글 긍정일 확률 출력
+  
+![outline](figures/rnn/RNN_outline.png)
+
+## 모델 정의
+
+<InteractiveEditor 
+  referenceCode={"# 순전파: embedding layer -> LSTM Layer(문서-댓글에대한 feature) -> Linear+Sigmoid (분류기)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+## 모델 생성
+
+<InteractiveEditor 
+  referenceCode={"import torch\nimport torch.nn as nn\n\nclass NSMCClassifier(nn.Module):\n\n    def __init__(self, vocab_size, embedding_dim, hidden_size, \n                       num_layers=1, bidirectional=True, dropout=0.2, pad_token_id=1):\n        super().__init__()\n        # EmbeddingLayer -> LSTM -> Linear -> Sigmoid\n\n        # 토큰들(Tensor[int] - [20, 30, 1278, 30, ..], shape: [batch, max_length]) \n        #     -> embedding_layer -> 출력 tensor shape: [batch, seq_len, embedding_dim]\n        self.embedding = nn.Embedding(\n            num_embeddings=vocab_size, # 어휘사전 크기\n            embedding_dim=embedding_dim, # Embedding Vector의 차원수\n            padding_idx=pad_token_id  # 1\n        )\n\n        self.lstm = nn.LSTM(\n            input_size=embedding_dim, # 개별단어의 embedding 벡터 차원.\n            hidden_size=hidden_size,\n            num_layers=num_layers,\n            bidirectional=bidirectional,\n            dropout=0.0 if num_layers==1 else dropout\n        )\n\n        # classifier의 입력 -> LSTM의 마지막 timestep의 hidden state\n        #  out, (hidden, cell) = lstm(X)  -> out[-1]를 입력.\n        self.classifier = nn.Linear(\n            in_features= hidden_size * 2 if bidirectional else hidden_size, \n            out_features=1  # 이진분류 -> 양성일 확률값\n        )\n\n        self.sigmoid = nn.Sigmoid()\n\n    def forward(self, X):\n        # X: 입력 문서 - 토큰 리스트 [batch_size, seq_len(max_length)]\n        # X -> Embedding  \n        # 출력 shape: [batch_size, seq_len, embedding_dim]\n        embedding_vector = self.embedding(X)\n\n        # embedding vector의 batch 와 seq len index 위치를 변경.\n        embedding_vector = embedding_vector.transpose(1, 0) # [seq_len, batch, em_dim]\n\n        # embedding_vector -> LSTM\n        out, _ = self.lstm(embedding_vector)\n        # out shape: [seq_len, batch, hidden_size * bidirectional]\n\n        # out[-1] (마지막 timestep) -> Classifier(Linear)\n        output = self.classifier(out[-1])\n        last_output = self.sigmoid(output)\n\n        return last_output"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 하이퍼 파라미터/설정값 정의\ndevice = \"cuda\" if torch.cuda.is_available() else \"cpu\"\nvocab_size = tokenizer.get_vocab_size()\nembedding_dim = 100\nhidden_size = 64\nnum_layers = 1\nbidirectional = True"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"model = NSMCClassifier(\n    vocab_size=vocab_size, \n    embedding_dim=embedding_dim, \n    hidden_size=hidden_size,\n    num_layers=num_layers,\n    bidirectional=bidirectional\n).to(device)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# !uv pip install torchinfo"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"from torchinfo import summary\n# summary(모델, 입력데이터shape) -> 입력데이터의 타입: float32\n#   model의 입력 데이터 타입: int 64 (LongTensor) ==> 그래서 직접 int64 타입의 더미데이터를 만들어서 \n#   넣어준다.\ndummy_input = torch.randint(1, 10, (batch_size, max_length))\nsummary(model, input_data=dummy_input, device=device)\n\n# summary(model, (batch_size, max_length))\n\n"}
+  expectedOutput={"==========================================================================================\nLayer (type:depth-idx)                   Output Shape              Param #\n==========================================================================================\nNSMCClassifier                           [100, 1]                  --\n├─Embedding: 1-1                         [100, 30, 100]            2,485,500\n├─LSTM: 1-2                              [30, 100, 128]            84,992\n├─Linear: 1-3                            [100, 1]                  129\n├─Sigmoid: 1-4                           [100, 1]                  --\n==========================================================================================\nTotal params: 2,570,621\nTrainable params: 2,570,621\nNon-trainable params: 0\nTotal mult-adds (Units.MEGABYTES): 503.54\n==========================================================================================\nInput size (MB): 0.02\nForward/backward pass size (MB): 5.47\nParams size (MB): 10.28\nEstimated Total Size (MB): 15.78\n=========================================================================================="}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"optimizer = torch.optim.Adam(model.parameters(), lr=0.0001)\nloss_fn = nn.BCELoss()"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+## 학습
+
+### Train/Test 함수 정의
+
+<InteractiveEditor 
+  referenceCode={"# 1 epoch 학습 함수\ndef train(model, dataloader, loss_fn, optimizer, device=\"cpu\"):\n    # 1. 모델을 train모드\n    model.train()\n    # 2. Model을 device이동\n    model = model.to(device)\n\n    # 3. 1 에폭 학습\n    train_loss = 0.0\n    for X, y in dataloader:\n        # X, y를 device로 이동\n        X, y = X.to(device), y.to(device)\n        # 추론\n        pred = model(X)\n        # loss계산\n        loss = loss_fn(pred, y)\n        # grad 계산\n        loss.backward()\n        # 파라미터 업데이트\n        optimizer.step()\n        # 파라미터 grad 초기화\n        optimizer.zero_grad()\n        # loss값 누적\n        train_loss += loss.item()\n    \n    return train_loss / len(dataloader)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 평가함수\n@torch.no_grad\ndef eval(model, dataloader, loss_fn, device=\"cpu\"):\n    # 모델 평가/검증시 사용\n    #1. eval 모드로 변경\n    model.eval()\n    model = model.to(device)\n\n    eval_loss, eval_acc = 0.0, 0.0\n    for X, y in dataloader:\n        # X, y 를 이동\n        X, y = X.to(device), y.to(device)\n        # 추론\n        pred_proba = model(X) # 양성일 확률\n        pred_class = (pred_proba > 0.5).type(torch.int32) # True: 1, False: 0 => Label\n                     # torch.where(pred_proba > 0.5, 1, 0) # (조건, True반환값,  False반환값)\n        # 평가\n        eval_loss += loss_fn(pred_proba, y).item()\n        eval_acc += (pred_class == y).sum().item()\n\n    return eval_loss / len(dataloader), eval_acc / len(dataloader.dataset)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+### Train
+
+<InteractiveEditor 
+  referenceCode={"import time \nepochs = 3\n\ntrain_loss_list = []\nval_loss_list = []\nval_acc_list = []\n\ns = time.time()\nfor epoch in range(epochs):\n    train_loss = train(model, train_loader, loss_fn, optimizer, device)\n    val_loss, val_acc = eval(model, test_loader, loss_fn, device)\n    \n    train_loss_list.append(train_loss)\n    val_loss_list.append(val_loss)\n    val_acc_list.append(val_acc)\n    print(f\"Epoch: {epoch}, {train_loss} || {val_loss} || {val_acc}\")\n\ne = time.time()\nprint(\"걸린시간:\", e-s, \"초\")"}
+  expectedOutput={"Epoch: 0, 0.6604434763987859 || 0.5468872790932655 || 0.7366\nEpoch: 1, 0.4757289605935415 || 0.4443924580216408 || 0.79676\nEpoch: 2, 0.4153335103789965 || 0.414294110417366 || 0.8146\n걸린시간: 173.22783946990967 초\n"}
+  whyMessage=""
+/>
+
+## 모델저장
+
+<InteractiveEditor 
+  referenceCode={"torch.save(model, \"saved_model/nsmc/lstm/model.pth\")\n\n# load_model = torch.load(\"saved_model/nsmc/lstm/model.pth\", weights_only=False)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+# 서비스
+
+## 전처리 함수들
+
+<InteractiveEditor 
+  referenceCode={"from kiwipiepy import Kiwi\nimport string\nimport re\n\nkiwi = Kiwi()\ndef text_preprocessing(text):\n    \"\"\"\n    1. 영문 -> 소문자로 변환\n    2. 구두점 제거\n    3. 형태소 기반 토큰화\n    4. 형태소로 토큰화 한 뒤 다시 하나의 문자열로 묶어서 반환.\n    \"\"\"\n    text = text.lower()\n    text = re.sub(rf\"[{string.punctuation}]\", ' ', text) # 구두점(특수문자)들을 ' '으로 변환.\n    text = [token.lemma for token in kiwi.tokenize(text)] # [a, b, c,]\n    return ' '.join(text)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"def pad_token_sequences(token_sequences, max_length):\n    \"\"\"padding 처리 메소드.\"\"\"\n    pad_token = tokenizer.token_to_id('<pad>')  \n    seq_length = len(token_sequences)\n    if seq_length > max_length:                 \n        result = token_sequences[:max_length]\n    else:                                            \n        result = token_sequences + ([pad_token] * (max_length - seq_length))\n    return result"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"def predict_data_preprocessing(\n        text_list:list[str], \n        tokenizer, \n        max_length: int=30\n):\n    \"\"\"\n    모델에 입력할 수있는 input data를 생성\n    Parameter:\n        text_list: list - 추론할 댓글리스트\n    Return\n        torch.LongTensor - 댓글 token_id tensor\n    \"\"\"\n    # 기본적인 text 전처리 - [\"댓글1\", \"댓글2\", ...] -> [\"전처리된 댓글1\", ...]\n    text_list = [text_preprocessing(txt) for txt in text_list]\n    \n    # 토큰화\n    # [\"전처리된 댓글1\", ...] -> [[100, 230, 170], ...] \n    token_list = [tokenizer.encode(txt).ids for txt in text_list]\n\n    # max_length 크기에 토큰개수 맞추기\n    # [[100, 230, 170], ...]  -> [[100, 230, 170, 1, 1, 1, 1, 1], ...] \n    token_list = [pad_token_sequences(tokens, max_length) for tokens in token_list]\n    \n    return torch.tensor(token_list, dtype=torch.int64)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+## 추론
+
+<InteractiveEditor 
+  referenceCode={"comment_list = [\"아 진짜 재미없다.\", \"여기 식당 먹을만 해요\", \"이걸 영화라고 만들었냐?\", \"기대 안하고 봐서 그런지 괜찮은데.\", \"이걸 영화라고 만들었나?\", \"아! 뭐야 진짜.\", \"재미있는데.\", \"연기 짱 좋아. 한번 더 볼 의향도 있다.\", \"뭐 그럭저럭\"]\ncomment_list"}
+  expectedOutput={"['아 진짜 재미없다.',\n '여기 식당 먹을만 해요',\n '이걸 영화라고 만들었냐?',\n '기대 안하고 봐서 그런지 괜찮은데.',\n '이걸 영화라고 만들었나?',\n '아! 뭐야 진짜.',\n '재미있는데.',\n '연기 짱 좋아. 한번 더 볼 의향도 있다.',\n '뭐 그럭저럭']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"from tokenizers import Tokenizer\ntokenizer = Tokenizer.from_file(\"saved_model/nsmc/lstm/bpe_tokenizer.json\")\n\ninput_tensors = predict_data_preprocessing(\n    comment_list, tokenizer, 30\n)\nprint(input_tensors.shape)"}
+  expectedOutput={"torch.Size([9, 30])\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"input_tensors[5]"}
+  expectedOutput={"tensor([1935, 1404, 5251, 1964, 5278,    1,    1,    1,    1,    1,    1,    1,\n           1,    1,    1,    1,    1,    1,    1,    1,    1,    1,    1,    1,\n           1,    1,    1,    1,    1,    1])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"proba = torch.tensor([0.1, 0.7, 0.9])\nlabel = torch.where(proba > 0.5, 1, 0)\nproba2 = [ 1 - p if l == 0 else p  for l, p in zip(label, proba)]\nfor l, p in zip(label, proba2):\n    print(l, p)"}
+  expectedOutput={"tensor(0) tensor(0.9000)\ntensor(1) tensor(0.7000)\ntensor(1) tensor(0.9000)\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 추론 함수\n@torch.no_grad\ndef predict(model, comment_list:torch.LongTensor, device=\"cpu\"):\n    model.eval()\n    model= model.to(device)\n    comment_list = comment_list.to(device)\n    pred_proba = model(comment_list)  # 양성(긍정)일 확률\n    pred_label = torch.where(pred_proba > 0.5, 1, 0) # 부정: 0, 긍정: 1\n    result_proba = [ 1 - p if l == 0 else p  for l, p in zip(pred_label, pred_proba)]\n    return pred_label, result_proba"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"device = \"cuda\" if torch.cuda.is_available() else \"cpu\"\nload_model = torch.load(\"saved_model/nsmc/lstm/model.pth\", weights_only=False)\np_label, p_proba = predict(load_model, input_tensors, device)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"for txt, label, proba in zip(comment_list, p_label, p_proba):\n    print(txt)\n    print(\"긍정적\" if label.item() == 1 else \"부정적\")\n    print(\"확률:\", proba.item())\n    print(\"#\"*50)"}
+  expectedOutput={"아 진짜 재미없다.\n부정적\n확률: 0.9777286648750305\n##################################################\n여기 식당 먹을만 해요\n부정적\n확률: 0.8055140972137451\n##################################################\n이걸 영화라고 만들었냐?\n부정적\n확률: 0.9752531051635742\n##################################################\n기대 안하고 봐서 그런지 괜찮은데.\n긍정적\n확률: 0.6635016202926636\n##################################################\n이걸 영화라고 만들었나?\n부정적\n확률: 0.9518279433250427\n##################################################\n아! 뭐야 진짜.\n부정적\n확률: 0.8241659998893738\n##################################################\n재미있는데.\n긍정적\n확률: 0.7431879639625549\n##################################################\n연기 짱 좋아. 한번 더 볼 의향도 있다.\n긍정적\n확률: 0.9444190859794617\n##################################################\n뭐 그럭저럭\n부정적\n확률: 0.9064358472824097\n##################################################\n"}
+  whyMessage=""
+/>
+
+<SummaryBox 
+  title="LSTM 기반 감성 분석(Sentiment Analysis) 핵심 요약"
+  points={[
+    "감성 분석(Sentiment Analysis)은 입력된 텍스트가 긍정, 부정, 중립 등 어떤 감정(의견)을 담고 있는지 분류하는 자연어 처리 기술입니다.",
+    "nn.Embedding 레이어를 사용하면 단어의 고유 정수 ID를 입력받아, 학습 과정에서 업데이트되는 밀집 벡터(Word Embedding Vector)를 출력할 수 있습니다.",
+    "텍스트 전처리(영문 소문자화, 구두점 제거, 형태소 분석 등) 후, Tokenizer를 통해 텍스트를 숫자로 이루어진 시퀀스로 변환하고 패딩(Padding)을 맞춰 모델에 입력합니다.",
+    "일반적인 감성 분석 모델 구조: Embedding Layer -> LSTM Layer -> Linear(분류기) -> Sigmoid(긍정 확률 출력)"
+  ]}
+/>
+
+## 📖 핵심 용어 사전
+
+<Glossary 
+  terms={[
+    { term: "감성 분석 (Sentiment Analysis)", definition: "텍스트에 나타난 사람의 태도, 의견, 성향(긍정/부정/중립)을 분석하는 자연어 처리 기법." },
+    { term: "nn.Embedding", definition: "파이토치에서 제공하는 임베딩 레이어로, 단어 ID를 입력받아 그에 해당하는 밀집 벡터(Dense Vector)를 반환하는 Lookup Table." },
+    { term: "Padding (<pad>)", definition: "미니 배치 학습을 위해 길이가 서로 다른 문장들의 길이를 동일하게 맞추고자 빈 공간에 채워 넣는 특수 토큰." },
+    { term: "DataLoader", definition: "데이터셋을 미니 배치(Mini-batch) 단위로 묶어주고, 셔플링(Shuffle) 등의 기능을 제공하여 모델 학습에 데이터를 효율적으로 공급하는 객체." },
+    { term: "Sigmoid 함수", definition: "출력값을 0과 1 사이의 값으로 변환하는 활성화 함수로, 이진 분류(긍정/부정)의 확률값을 얻기 위해 사용됩니다." }
+  ]}
+/>
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "PyTorch의 nn.Embedding 레이어에 대한 설명으로 올바른 것은?",
+      options: [
+        "사전에 학습된 고정된 벡터만을 제공하며 모델 학습 중에는 값이 변하지 않는다.",
+        "단어의 문자열 자체를 입력받아 즉시 벡터로 변환한다.",
+        "정수로 된 단어 ID를 입력받아 해당하는 임베딩 벡터를 반환하는 Lookup Table이며, 모델 학습 과정에서 벡터 값이 업데이트된다.",
+        "출력값으로 단어의 긍정/부정 확률을 반환한다."
+      ],
+      correctAnswer: "정수로 된 단어 ID를 입력받아 해당하는 임베딩 벡터를 반환하는 Lookup Table이며, 모델 학습 과정에서 벡터 값이 업데이트된다.",
+      explanation: "nn.Embedding은 단어 ID에 매핑되는 가중치(Weight) 행렬을 가지고 있으며, 이 가중치는 모델의 오차를 줄이는 방향으로 학습(업데이트)됩니다."
+    },
+    {
+      question: "이진 분류(긍정/부정)를 위한 LSTM 모델의 마지막 출력층(분류기)에서, 로짓(Logit) 값을 0과 1 사이의 '확률'로 변환하기 위해 주로 사용하는 활성화 함수는?",
+      options: ["ReLU", "Tanh", "Sigmoid", "Softmax"],
+      correctAnswer: "Sigmoid",
+      explanation: "이진 분류 문제에서는 마지막 출력값을 0~1 사이의 확률로 표현하기 위해 Sigmoid 함수를 사용합니다. 다중 분류일 경우 Softmax를 사용합니다."
+    },
+    {
+      question: "배치(Batch) 처리를 위해 서로 길이가 다른 여러 문장들을 하나의 텐서로 묶기 전, 문장들의 길이를 동일한 크기(max_length)로 맞추기 위해 사용하는 특수 토큰은?",
+      options: ["[CLS]", "<pad> (Padding)", "<unk> (Unknown)", "[SEP]"],
+      correctAnswer: "<pad> (Padding)",
+      explanation: "길이가 짧은 문장의 남는 공간을 <pad> 토큰(주로 0)으로 채워 넣어 텐서의 형태를 직사각형으로 맞추는 과정을 패딩(Padding)이라고 합니다."
+    }
+  ]}
+/>

@@ -1,0 +1,540 @@
+import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Glossary } from '@/components/glossary';
+
+
+# 형태소 분석 기반 토큰화의 문제
+
+- 형태소 분석 기반 토큰화는 **"이미 알고 있는 단어"** 를 중심으로 판단한다. 그래서 오탈자나 띄어쓰기 실수, 신조어, 외래어, 고유어에 대해서 취약한 단점이 있다.
+- 이로 인해 발생 할 수 있는 잠재적 문제점은:
+    - 어휘사전이 불필요하게 커진다.
+        - 같은 의미의 단어가 형태소 분석이 안되어 여러개 등록될 수있다.
+        - ex) 신조어 `돈쭐` 이라는 단어를 인식 못할 경우 `"돈쭐내러", "돈쭐나", "돈쭐냄"` 등이 다 등록 될 수 있다.
+    - OOV(Out Of Vocab)에 대응하기 어렵게 만든다.
+        - 같은 어근의 단어가 있지만 조사등이 바뀐 신조어등을 OOV로 인식할 수있다.
+
+
+## 어휘 사전(Vocabulary)과 Out Of Vocabulary (OOV)
+
+- 어휘사전(Vocab)은 토크나이저(Tokenizer)가 사용하는 모든 토큰의 집합이며,**각 토큰**을 고유한 **정수 ID**에 매핑한 사전이다. 토크나이저가 텍스트를 토큰 ID 시퀀스로 변환할 때 기준으로 사용된다. 
+
+   - 매핑된 정수는 모델에 입력되는 텍스트 데이터를 숫자 형식으로 변환해 모델이 처리할 수 있도록 돕는다.
+   - 예
+        ```bash
+        &#123;
+            "자연어": 0,
+            "처리": 1,
+            "는": 2,
+            "재미있다": 3,
+            "공부": 4,
+        &#125;
+        ```
+- **Out Of Vocabulary (OOV)**
+   - 어휘 사전(Vocab): 코퍼스를 구성하는 모든 토큰의 집합.
+   - **OOV**란 어휘 사전에 포함되지 않은 토큰을 의미하며, 모델이 해당 토큰을 처리할 수 없기 때문에 일반적으로 특별한 토큰(예: `[UNK]`)으로 대체되거나 다른 방식으로 처리된다.
+
+# Subword Tokenization(하위 단어 토큰화)
+
+## 정의
+
+- Subword Tokenization은 단어를 더 작은 단위(subword)로 나누어 텍스트를 토큰화하는 방식이다.  
+    - subword는 하나의 단어를 구성하는 단어들을 말한다.(coworker: co, work, er)
+- 주로 자주 등장하는 단어의 일부를 공통된 토큰으로 만들고, 희귀하거나 복합적인 단어는 작은 조각(subword)으로 나누어 처리한다.
+- 단어 자체를 그대로 사용하기보다는 단어의 일부를 나누어 처리함으로써 새로운 단어나 미등록 단어(Out-of-Vocabulary) 문제를 줄일 수 있다.
+
+## 장점
+
+1. **미등록 단어 처리 가능**  
+   -  새로운 단어(신조어, 속어, 고유어등)가 등장해도 미리 정의된 subword를 조합해서 표현할 수 있어 OOV 문제를 줄일 수 있다.  
+
+2. **어휘 크기 축소**  
+   - 같은 subword를 여러 단어에서 공유함으로써, 완전한 단어를 사용하는 경우보다 어휘집의 크기를 작게 유지할 수 있다.
+
+
+## 종류
+
+1. **Byte-Pair Encoding (BPE)**  
+   - 자주 등장하는 문자 쌍을 반복적으로 병합해 서브워드를 생성하는 방식.
+   - OpenAI의 GPT 모델에 사용된 토크나이저이다.
+
+2. **Unigram**  
+   - 빈도기반 확률모델에 따라 subword 단위를 선택하는 방식이다.  
+   - BPE보다 유연하여 더 다양한 분할 결과를 얻을 수 있다.
+
+3. **WordPiece**  
+   - BPE와 유사하지만, 빈도수가 아니라, 가능성이 높은 조합(합쳐질 가능성이 높은 subword)에 기반해 subword들을 찾는다.
+   - Google의 BERT 모델에 사용된 토크나이저이다.
+
+# Byte Pair Encoding 방식
+
+- 원래 Text data 압축을 위해 만들어진 방법으로 text 에서 자주 같이 나오는 두 글짜 쌍을 합쳐서 하나의 부호(기호,글자)로 만들어 나가면서 글자 수를 줄이는 알고리즘이다. 
+- 연속된 글자 쌍이 더 나타나지 않거나 정해진 어휘사전 크기에 도달 할 때 까지 조합을 찾아 부호화 하는 작업을 반복한다.
+
+## text 압축 방식의 예
+- 원문: abracadabra
+1. AracadAra: ab -> A :=> 원문에서 가장 빈도수 많은 ab를 A(부호로 아무 글자나 사용할 수 있다.)로 치환
+2. ABcadAB: ra -> B :=> 1에서 가장 빈도수가 많은 ra를 B로 치환
+3. CcadC: AB -> C :=> 2에서 가장 빈도수 맣은 AB를 C로 치환한다.(치환된 글자 쌍도 변환대상에 포함된다.)
+
+## BPE Tokenizer 방식
+BPE 토크나이저는 자주 등장하는 글자 쌍을 찾아 치환하는 대신 **단어 사전**에 추가한다.
+
+### 예)
+1. 1차적으로 토큰화를 진행한다. 일반적으로 공백 기준으로 토큰화를 한다.
+    - BPE 방식은 1차적으로 진행한 토큰 내에서 글자쌍을 만들어 어휘사전에 등록한다.
+    - 1차 토큰화 결과가 다음과 같다고 가정하자.
+      - 각 토큰과 빈도수
+        - ('low', 5), ('lower', 2), ('newest', 6), ('widest', 3) 
+      - 'low', 'lower', 'newest', 'widest' 로 구성됨.
+2. 모든 토큰들을 글자 단위로 나누고 어휘사전에 추가한다.
+    - ('l', 'o', 'w',  5), ('l', 'o', 'w', 'e', 'r', 2), ('n', 'e', 'w', 'e', 's', 't', 6), ('w', 'i', 'd', 'e', 's', 't', 3)
+    - 어휘사전: ['d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w']
+3. 토큰 별로 가장 자주 등장하는 글자 쌍(byte pair)를 찾는다.  위에서는 **'es'가 총 9번으로 가장 많이 등장함**. 'e'와 's'를 'es'로 합치고 어휘 사전에 추가한다.
+    - ('l', 'o', 'w',  5), ('l', 'o', 'w', 'e', 'r', 2), ('n', 'e', 'w', **'es'**, 't', 6), ('w', 'i', 'd', **'es'**, 't', 3)
+    - 어휘사전: ['d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w', **'es'**]
+4. 3 번의 과정을 계속 반복한다. 빈도수가 가장 많은 'es'와 't' 쌍을 'est'로 병합하고 'est'를 어휘 사전에 추가한다.
+    - ('l', 'o', 'w',  5), ('l', 'o', 'w', 'e', 'r', 2), ('n', 'e', 'w', **'est'**, 6), ('w', 'i', 'd', **'est'**, 3)
+    - 어휘사전: ['d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w', **'es'**, **'est'**]
+5. 만약 10번 반복했다고 하면 다음과 같은 빈도 사전과 어휘 사전이 생성된다.
+    - 빈도 사전: (**'low'**, 5), (**'low'**, 'e', 'r', 2), ('n', 'e', 'w', **'est'**, 6), ('w', 'i', 'd', **'est'**, 3)
+    - 어휘사전: ['d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w', **'es'**, **'est'**, **'lo'**,**'low'**, **'ne'**, **'new'**, **'newest'**, **'wi'**, **'wid'**, **'widest'**]
+
+- 위와 같이 어휘 사전이 만들어 지면 원래 어휘서전에 없던 것들에 대한 처리를 할 수있다.
+    - ex)
+        - 'newer' :=> 'new', 'e', 'r', 
+        - 'lowest' :=> 'low', 'est'
+        - 'wider' :=> 'wid', 'e', 'r'
+
+# WordPiece tokenizer
+
+- Byte Pair Encoding 이 빈도 기반이라면 wordpiece tokenizer는 확률 기반으로 글자 쌍을 병합한다.
+- 두개 글자 쌍의 빈도수를 각 개별 글자 빈도수의 곱으로 나눈 점수가 가장 높은 순서대로 글자쌍을 묶어 나간다.
+
+$$
+score = \cfrac&#123;f(x, y)&#125;&#123;f(x)\cdot f(y)&#125; 
+$$
+
+함수 f는 빈도를 나타내며 x, y는 병합하려는 하위 단어이다.
+
+- 각 토큰을 글자 단위로 분해 후 어휘사전에 추가
+  -  ('l','o','w', 5), ('l','o','w', 'e', 'r', 2), ('n', 'e', 'w', 'e', 's', 't', 6), ('w', 'i', 'd', 'e', 's', 't', 3)
+  - 어휘사전: ('d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w')
+- 가장 빈도수가 높은 쌍은 'e','s'로 9번 등장한다. 이때 각 글자는 전체에서 각각 'e'는 17번, 's'는 9번 등장한다. 위 공식에 대입하면 score는 $\frac&#123;9&#125;&#123;17 \times 9&#125; \approx 0.06$ 이다.
+- 'i'와 'd' 쌍은 3번만 등장하지만 전체에서 각각 'i' 3번, 'd' 3번 등장한다. 그래서 score는 $\frac&#123;3&#125;&#123;3 \times 3&#125; \approx 0.33$ 이다.
+- 나타난 빈도수는 'es' 가 많치만 더 높은 score를 가지는 'id' 쌍을 병합한다.
+  -  ('l','o','w', 5), ('l','o','w', 'e', 'r', 2), ('n', 'e', 'w', 'e', 's', 't', 6), ('w', **'id'**, 'e', 's', 't', 3)
+  - 어휘사전: ('d', 'e', 'i', 'l', 'n', 'o', 'r', 's', 't', 'w', **'id'**)
+위의 작업을 반복해 연속된 글자 쌍이 더이상 나타나지 않거나 어휘 사전 max 크기에 도달할 때 까지 학습한다.
+
+# Unigram 방식
+- 빈도 기반 확률 모델을 사용하여 효율적으로 서브워드를 선택하고, 불필요한 서브워드를 제거해 최적의 어휘 크기를 찾는 알고리즘
+
+- **초기 어휘 집합 구성**
+    - 대상 text에 모든 단어와 그 서브스트링을 포함한 어휘 집합을 생성한다. 이 어휘 집합은 나올 수있는 모든 subword들을 다 모아놓은 것이다. 
+    - 예를 들어 "hug" 단어의  ["h", "u", "g", "hu", "ug", "hug"]  substring을 만든다. 이들이 subword 후보가 된다.
+- **각 Subword의 빈도수 기반 확률 계산**
+    -  $\cfrac&#123;subword가\;나타난\;횟수&#125;&#123;전체\;빈도수&#125;$ 로 각 subword들의 나타난 확률을 계산한다.
+- **가능한 분할에 대한 확률 계산**
+    - 단어를 여러 서브워드로 분할할 수 있는 경우, 각 분할에 대한 전체 확률을 계산한다.
+    - 확률 계산은 $ P(subword1)\;\times \; P(subword2)\;\times\; ..$ 으로 계산한다.
+    - 예를 들어 "hug" 를 분할 한다고 했을 때
+        1. \["h", "u", "g"\]: $ P(h) \times P(u) \times P(g) $
+        2. \["hu", "g"\]: $ P(hu) \times P(g) $
+
+   - 각각의 확률을 계산한 후, **가장 높은 확률**을 가진 분할을 선택한다.
+     - 위 예에서 만약 1의 확률이 0.01 이고 2의 확률이 0.00001 이라면 첫번째 분할이 선택된다.
+
+- **서브워드 제거**
+    - 위의 훈련과정에서 불필요한 서브워드를 제거하면서 최적의 어휘 집합을 찾아간다. 
+    - 제거 대상은 빈도수가 낮거나 조합에 크게 영향을 주지 않은 subword들이다.
+
+> ### korpora 말뭉치
+> - 다양한 한글 데이터셋을 제공하는 패키지
+> - `pip install korpora`
+
+<InteractiveEditor 
+  referenceCode={"!uv pip install korpora"}
+  expectedOutput={"\u001b[2mResolved \u001b[1m11 packages\u001b[0m \u001b[2min 270ms\u001b[0m\u001b[0m\n\u001b[2mPrepared \u001b[1m5 packages\u001b[0m \u001b[2min 290ms\u001b[0m\u001b[0m\n\u001b[2mInstalled \u001b[1m8 packages\u001b[0m \u001b[2min 211ms\u001b[0m\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mcertifi\u001b[0m\u001b[2m==2026.5.20\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mcharset-normalizer\u001b[0m\u001b[2m==3.4.7\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mdataclasses\u001b[0m\u001b[2m==0.8\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1midna\u001b[0m\u001b[2m==3.18\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mkorpora\u001b[0m\u001b[2m==0.2.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mrequests\u001b[0m\u001b[2m==2.34.2\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1murllib3\u001b[0m\u001b[2m==2.7.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mxlrd\u001b[0m\u001b[2m==2.0.2\u001b[0m\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"from Korpora import Korpora\n\n# 청와대 국민 청원 데이터셋\ncorpus = Korpora.load(\"korean_petitions\")\ncorpus"}
+  expectedOutput={"\n    Korpora 는 다른 분들이 연구 목적으로 공유해주신 말뭉치들을\n    손쉽게 다운로드, 사용할 수 있는 기능만을 제공합니다.\n\n    말뭉치들을 공유해 주신 분들에게 감사드리며, 각 말뭉치 별 설명과 라이센스를 공유 드립니다.\n    해당 말뭉치에 대해 자세히 알고 싶으신 분은 아래의 description 을 참고,\n    해당 말뭉치를 연구/상용의 목적으로 이용하실 때에는 아래의 라이센스를 참고해 주시기 바랍니다.\n\n    # Description\n    Author : Hyunjoong Kim lovit@github\n    Repository : https://github.com/lovit/petitions_archive\n    References :\n\n    청와대 국민청원 게시판의 데이터를 월별로 수집한 것입니다.\n    청원은 게시판에 글을 올린 뒤, 한달 간 청원이 진행됩니다.\n    수집되는 데이터는 청원종료가 된 이후의 데이터이며, 청원 내 댓글은 수집되지 않습니다.\n    단 청원의 동의 개수는 수집됩니다.\n    자세한 내용은 위의 repository를 참고하세요.\n\n    # License\n    CC0 1.0 Universal (CC0 1.0) Public Domain Dedication\n    Details in https://creativecommons.org/publicdomain/zero/1.0/\n\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2017-08\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2017-09\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2017-10\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2017-11\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2017-12\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-01\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-02\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-03\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-04\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-05\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-06\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-07\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-08\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-09\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-10\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-11\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2018-12\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2019-01\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2019-02\n[Korpora] Corpus `korean_petitions` is already installed at C:\\Users\\Playdata\\Korpora\\korean_petitions\\petitions_2019-03\n<Korpora.korpus_korean_petitions.KoreanPetitionsKorpus at 0x14cc943daf0>"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"petitions = corpus.get_all_texts()\ntype(petitions), len(petitions)"}
+  expectedOutput={"(list, 433631)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"print(petitions[400000])"}
+  expectedOutput={"우수한 한글을 보유한 우리나라가 중국.일본보다더 미개한 언어표현을 하고있습니다.도대체 미국이 뭡니까? 중국인들은 英国 [ Yīngguó] 잉꾸어, 美国 [ Měiguó]메이꾸어, 法國[Fǎguó] 파꾸어.. \"잉글랜드\" 비슷하게 \"잉꾸어, 잉글란\". \"아메리카\" 비슷하게 \"메이꾸어\". USA가 아름다워서 美 를 사용하는게아니고, 중국어 발음으로 美가 \"메이\"로 발음되기에 \"아메리카\"하고 비스무리하게한다고 美를 사용해서 \"메이꾸어\" 입니다. 저런 중국어를 그대로 따라하면서 미국 이라고하다니... 중국- 阿美利加 [ Āměilìjiā ] 아메이리찌아. 일본- アメリカ 아매리카. 한국- 미국??...... 중국과 일본인들로부터 한글은 미개하는다는 소리를 언제까지 감당하실겁니까?\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"import os\n\nos.makedirs(\"data/petitions\", exist_ok=True)\nwith open(\"data/petitions/petitions_corpus.txt\", \"wt\", encoding=\"utf-8\") as fw:\n    for p in petitions:\n        fw.write(p+\"\\n\")"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"with open(\"data/petitions/petitions_corpus.txt\", \"rt\", encoding=\"utf-8\") as fr:\n    load_petitions = fr.read()"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"print(len(load_petitions))\nload_petitions[:100]"}
+  expectedOutput={"222421175\n\"안녕하세요. 현재 사대, 교대 등 교원양성학교들의 예비교사들이 임용절벽에 매우 힘들어 하고 있는 줄로 압니다. 정부 부처에서는 영양사의 영양'교사'화, 폭발적인 영양'교사' 채용,\""}
+  whyMessage=""
+/>
+
+# Hugging Face tokenizers 패키지 사용해 토큰화 처리
+
+- Hugging face는 
+  - Subword방식의 토크나이저를 생성할 수 있는 알고리즘을 제공한다. `tokenizers` library를 이용해 사용할 수 있다.
+  - GPT, BERT등 다양한 LLM 모델에서 사용된 Pretrained Tokenizer들을 제공한다. `transformers` Library를 이용해 사용할 수 있다.
+- 설치: `pip install tokenizers`
+- Documentation: https://huggingface.co/docs/tokenizers/index
+- Tokenizer 생성
+    - 토큰화 알고리즘을 지정해 instance 생성.
+- Trainer 생성
+    - 학습 파라미터를 설정해서 instance 생성
+- Tokenizer 학습
+    - train() 메소드: 학습 text 파일 경로를 지정해서 학습
+    - train_from_iterator() 메소드: 학습할 string들을 iterator를 통해 제공.
+- https://github.com/huggingface/tokenizers
+
+<InteractiveEditor 
+  referenceCode={"!uv pip install tokenizers"}
+  expectedOutput={"\u001b[2mResolved \u001b[1m24 packages\u001b[0m \u001b[2min 1.10s\u001b[0m\u001b[0m\n\u001b[36m\u001b[1mDownloading\u001b[0m\u001b[39m hf-xet \u001b[2m(3.8MiB)\u001b[0m\n\u001b[36m\u001b[1mDownloading\u001b[0m\u001b[39m tokenizers \u001b[2m(2.7MiB)\u001b[0m\n \u001b[36m\u001b[1mDownloaded\u001b[0m\u001b[39m tokenizers\n \u001b[36m\u001b[1mDownloaded\u001b[0m\u001b[39m hf-xet\n\u001b[2mPrepared \u001b[1m14 packages\u001b[0m \u001b[2min 694ms\u001b[0m\u001b[0m\n\u001b[2mInstalled \u001b[1m18 packages\u001b[0m \u001b[2min 984ms\u001b[0m\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mannotated-doc\u001b[0m\u001b[2m==0.0.4\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1manyio\u001b[0m\u001b[2m==4.13.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mclick\u001b[0m\u001b[2m==8.4.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mfilelock\u001b[0m\u001b[2m==3.29.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mfsspec\u001b[0m\u001b[2m==2026.4.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mh11\u001b[0m\u001b[2m==0.16.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mhf-xet\u001b[0m\u001b[2m==1.5.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mhttpcore\u001b[0m\u001b[2m==1.0.9\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mhttpx\u001b[0m\u001b[2m==0.28.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mhuggingface-hub\u001b[0m\u001b[2m==1.18.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mmarkdown-it-py\u001b[0m\u001b[2m==4.2.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mmdurl\u001b[0m\u001b[2m==0.1.2\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mpyyaml\u001b[0m\u001b[2m==6.0.3\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mrich\u001b[0m\u001b[2m==15.0.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mshellingham\u001b[0m\u001b[2m==1.5.4\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mtokenizers\u001b[0m\u001b[2m==0.23.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mtyper\u001b[0m\u001b[2m==0.25.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mtyping-extensions\u001b[0m\u001b[2m==4.15.0\u001b[0m\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"import time\n\n\nfrom tokenizers import Tokenizer # 문서를 토큰화(어휘사전을 바탕으로) 하는 객체\nfrom tokenizers.models import BPE # 토큰화 subword 알고리즘.\n\n# Subword 방식으로 토큰화 하기 전에 문서를 미리 토큰화할 때 사용하는 방식\nfrom tokenizers.pre_tokenizers import Whitespace\nfrom tokenizers.trainers import BpeTrainer # Tokenizer 학습시키는 Trainer 객체(토크나이저모델 학습기.)\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토크나이저를 생성 - 모델을 넣어서 생성\ntokenizer = Tokenizer(\n    BPE(unk_token='[UNK]') # unk 토큰등록해서 생성. unk-unkown 토큰: 어휘사전에 없는 토큰(단어)\n)\n\n# Pre-Tokenizer를 추가\ntokenizer.pre_tokenizer = Whitespace()"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# Trainer 생성\n# Trainer 역할 - 토크나이저 학습 => 어휘사전을 생성\ntrainer = BpeTrainer(\n    vocab_size=10_000, # 어휘사전\n    min_frequency=10, # 사전에 추가할 때 최소 출연 횟수(빈도수).\n    special_tokens=[\"[UNK]\", \"[PAD]\"], # 어휘사전에 추가할 특수목적 토큰들 설정. \n                                       # unk_token에 설정한 것은 반드시 추가한다.\n\n)\n# special token (특수목적 토큰)\n# - 토크나이저나 언어처리모델이 특정 목적으로 사용할 토큰을 말한다.\n# - 학습을 통해 어휘사전에 추가되는 것이 아니라 사람이 직접 추가한다.\n# - 보통 special token은 [] 나 <> 로 묶어준다.\n# - 대표적인 special token\n#   - [UNK], <unk>: OOV토큰 표시 (어휘사전에 없는 토큰)\n#   - [PAD]: Padding을 표시하는 토큰. 문서의 토큰 개수를 맞추기 위해서 개수가 모자랄 때 채우는 토큰.\n#   - [SOS]: 문장의 시작을 표시하는 토큰\n#   - [EOS]: 문장의 종료를 표시하는 토큰\n#   - <cls>: 문서의 시작과 문서의 의미를 표현하는 토큰 (BERT 모델이 사용하는 특수토큰)\n#   - <mask>: 문서의 일부 내용들을 가리는 용도로 특수토큰."}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# Trainer 생성\n# Trainer 역할 - 토크나이저 학습 => 어휘사전을 생성\ntrainer = BpeTrainer(\n    vocab_size=10_000, # 어휘사전\n    min_frequency=10, # 사전에 추가할 때 최소 출연 횟수(빈도수).\n    special_tokens=[\"[UNK]\", \"[PAD]\"], # 어휘사전에 추가할 특수목적 토큰들 설정. \n                                       # unk_token에 설정한 것은 반드시 추가한다.\n    continuing_subword_prefix=\"##\", # 연결 토큰과 어절시작 토큰을 분리해서 저장. 연결 토큰 앞에 붙일 접두어 설정\n\n)\n# special token (특수목적 토큰)\n# - 토크나이저나 언어처리모델이 특정 목적으로 사용할 토큰을 말한다.\n# - 학습을 통해 어휘사전에 추가되는 것이 아니라 사람이 직접 추가한다.\n# - 보통 special token은 [] 나 <> 로 묶어준다.\n# - 대표적인 special token\n#   - [UNK], <unk>: OOV토큰 표시 (어휘사전에 없는 토큰)\n#   - [PAD]: Padding을 표시하는 토큰. 문서의 토큰 개수를 맞추기 위해서 개수가 모자랄 때 채우는 토큰.\n#   - [SOS]: 문장의 시작을 표시하는 토큰\n#   - [EOS]: 문장의 종료를 표시하는 토큰\n#   - <cls>: 문서의 시작과 문서의 의미를 표현하는 토큰 (BERT 모델이 사용하는 특수토큰)\n#   - <mask>: 문서의 일부 내용들을 가리는 용도로 특수토큰."}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# Trainer를 이용해서 Tokenizer를 학습 (어휘사전 생성) - 학습시킬 데이터셋(말뭉치) 전달\ns = time.time()\n# 학습시킬 문서 파일들의 경로를 리스트로 묶어서 전달\ntokenizer.train([\"data/petitions/petitions_corpus.txt\"], \n                trainer=trainer\n)\n\ne = time.time()\nprint(f\"걸린시간: {e-s}초\")"}
+  expectedOutput={"걸린시간: 29.610621452331543초\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"import os\n# 토크나이저를 파일로 저장: 어휘사전 + 토크나이저 관련 설정 (json 형식)\n\nos.makedirs(\"saved_model/tokenizers\", exist_ok=True)\nsave_path = \"saved_model/tokenizers/petitions_bpe.json\"\n\ntokenizer.save(save_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 저장된 토크나이저를 load해서 Tokenizer 객체 생성\n\nfrom tokenizers import Tokenizer\nload_tokenzier = Tokenizer.from_file(save_path)\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 총 어휘수\ntokenizer.get_vocab_size()"}
+  expectedOutput={"10000"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"#어휘사전 조회\ntokenizer.get_vocab()"}
+  expectedOutput={"{'サ': 992,\n '랩': 4964,\n '슅': 5878,\n '😲': 8134,\n '밇': 5337,\n '末': 2350,\n 'ี': 353,\n '싄': 5904,\n '∙': 565,\n '쮤': 6764,\n '하여야': 9395,\n '爻': 2695,\n '중요': 8705,\n '부는': 9386,\n '影': 2002,\n '神': 2904,\n '을': 6364,\n '홛': 7552,\n '竟': 2956,\n '멈': 5196,\n '캤': 6985,\n '같습니다': 8536,\n '자와': 9517,\n '釜': 3632,\n '돈': 4662,\n '濟': 2641,\n '칠': 6955,\n '♩': 765,\n '튝': 7239,\n '務': 1481,\n '국토': 9408,\n '돤': 4678,\n '🍁': 7962,\n '뭟': 5299,\n '받': 5356,\n '❱': 815,\n '국': 4079,\n '넨': 4420,\n '않았습니다': 9804,\n 'ă': 148,\n '뗳': 4855,\n '쓉': 6039,\n 'ศ': 343,\n '雜': 3739,\n '법무': 9970,\n '잊': 6417,\n '릎': 5115,\n '９': 7878,\n '肪': 3120,\n '샴': 5737,\n '첯': 6849,\n '사고가': 9909,\n '법': 5412,\n '쳄': 6857,\n '喝': 1614,\n '마련': 8936,\n '😐': 8108,\n '그럼': 8945,\n '맹': 5173,\n '신': 5911,\n '좇': 6541,\n '벌': 5405,\n 'Ｅ': 7890,\n '자체': 8699,\n '일반행정': 8919,\n '때문에': 8351,\n '蠻': 3262,\n '멜': 5209,\n '弧': 1985,\n '곋': 4015,\n '争': 1213,\n '竹': 2961,\n '넗': 4407,\n '仙': 1251,\n '굻': 4089,\n '변': 5439,\n '잦': 6443,\n '暫': 2321,\n '햊': 7459,\n '🌱': 7953,\n '섻': 5770,\n '⇩': 556,\n '돵': 4682,\n 'ر': 281,\n '🏼': 7985,\n '눕': 4496,\n '쥐': 6601,\n '필요합니다': 9496,\n '봈': 5467,\n '정한': 8799,\n 'ᆯ': 410,\n '燮': 2686,\n '매매': 9366,\n '疆': 2796,\n '슺': 5899,\n 'ㅠ': 1097,\n '⚾': 779,\n '에': 6165,\n '💃': 8029,\n 'А': 230,\n '60': 9111,\n '≠': 578,\n '트': 7245,\n '쒀': 6033,\n '뼝': 5641,\n '캠': 6982,\n '顯': 3791,\n '삯': 5695,\n '생산': 9512,\n '거짓': 8904,\n '份': 1262,\n '❾': 824,\n '🔇': 8060,\n '성을': 8771,\n '픕': 7395,\n '菲': 3202,\n '握': 2203,\n '넉': 4395,\n '졶': 6532,\n '하던': 9069,\n '웤': 6318,\n '선진': 9710,\n '행위': 8522,\n '講': 3375,\n '💓': 8032,\n '뮙': 5310,\n '裸': 7756,\n '에만': 9773,\n '味': 1591,\n '体': 1281,\n '뽚': 5654,\n '띡': 4933,\n '̛': 192,\n '랏': 4952,\n '큔': 7088,\n '昻': 2305,\n '가족': 8438,\n '쨀': 6685,\n '속에서': 9912,\n '쇨': 5824,\n 'ⅰ': 520,\n '松': 2370,\n '댓': 4596,\n '퇴직': 9347,\n '농': 4464,\n '세상': 8871,\n '鼻': 3890,\n '睦': 2856,\n '犬': 2712,\n '거래': 8563,\n '찗': 6782,\n '싩': 5919,\n '투': 7215,\n '预': 3794,\n '곔': 4016,\n '알아': 9528,\n '旺': 2290,\n 'н': 253,\n '🎵': 7976,\n '驾': 3839,\n '쪄': 6718,\n '驚': 3833,\n '奪': 1731,\n '欠': 2453,\n '퉈': 7223,\n '昶': 2304,\n '큿': 7098,\n '嶼': 1897,\n '应': 1947,\n '金': 3630,\n '涛': 2563,\n '쁜': 5679,\n '연구': 9268,\n '가는': 8370,\n '것인지': 9781,\n '픔': 7394,\n 'ᆼ': 412,\n '▣': 694,\n '龄': 3895,\n '均': 1654,\n '瓈': 2763,\n '것에': 9430,\n '孙': 1786,\n '케': 7007,\n '권': 4100,\n '☹': 751,\n '어야': 8654,\n '술': 5842,\n '햣': 7473,\n '륨': 5091,\n '🐅': 7988,\n '시간을': 9147,\n '듯이': 9380,\n '냐': 4379,\n '띌': 4928,\n '册': 1401,\n '걳': 3959,\n '인데': 8409,\n '안': 6073,\n '略': 2791,\n '幼': 1938,\n '뀽': 4310,\n 'Ő': 160,\n '옆': 6202,\n '했고': 9101,\n '〃': 872,\n '탚': 7129,\n '題': 3784,\n '例': 1294,\n '청원': 8274,\n '❹': 819,\n '笔': 2964,\n '올리': 9402,\n 'خ': 278,\n '하나요': 9651,\n '킄': 7100,\n '腐': 3140,\n '훵': 7604,\n '밧': 5367,\n '이것이': 9751,\n '慘': 2096,\n '굔': 4073,\n '半': 1508,\n '확실': 9519,\n '효과': 9336,\n '릔': 5118,\n '評': 3337,\n '더': 4614,\n '턱': 7152,\n '첞': 6835,\n '사이': 8574,\n '❗': 804,\n '禪': 2913,\n '깜': 4177,\n '썽': 5979,\n '鑑': 3665,\n '蒼': 3213,\n '몡': 5237,\n '측': 6940,\n '疾': 2803,\n '渠': 2586,\n '亇': 1211,\n '寧': 1829,\n '땁': 4798,\n '勢': 1485,\n '삔': 5687,\n '갛': 3924,\n '\\ue97d': 7688,\n '徵': 2022,\n '❶': 816,\n '公': 1388,\n '⒌': 640,\n '얼굴': 9886,\n '콩': 7042,\n '윬': 6347,\n '작년': 9888,\n 'ỏ': 448,\n '아닌가요': 9440,\n '결국': 8828,\n '츤': 6941,\n '옵': 6228,\n '邊': 3591,\n '뒷': 4738,\n '讹': 3402,\n '옥': 6217,\n '姙': 1756,\n '１': 7870,\n '勸': 1488,\n '럼': 4989,\n '일이': 8462,\n '좄': 6538,\n '违': 3541,\n '찼': 6804,\n '고': 4023,\n 'https': 9692,\n '항': 7440,\n '競': 2960,\n '▢': 693,\n '흐': 7627,\n 'ぶ': 947,\n '敌': 2242,\n '勇': 1477,\n '윱': 6350,\n '의를': 9224,\n '佩': 1288,\n '契': 1727,\n '牟': 2702,\n '집값': 9128,\n 'ฝ': 333,\n '셴': 5795,\n 'Ⅵ': 517,\n '─': 671,\n '普': 2314,\n 'ヅ': 1008,\n '拉': 2162,\n '샌': 5720,\n '弟': 1982,\n 'Р': 236,\n '멕': 5207,\n 'g': 72,\n '방문': 9732,\n '徹': 2024,\n '標': 2435,\n '屯': 1874,\n 'L': 45,\n '㎛': 1149,\n '吽': 1582,\n '時': 2307,\n '畏': 2786,\n '앰': 6100,\n '얗': 6132,\n '衣': 3272,\n '渴': 2592,\n '幻': 1937,\n '껴': 4222,\n '잇': 6414,\n '횬': 7581,\n '置': 3075,\n '｝': 7916,\n '뜽': 4921,\n '焉': 2665,\n '벧': 5427,\n '대형': 9959,\n 'ㅏ': 1081,\n '🙄': 8140,\n 'ｏ': 7910,\n '무서': 9715,\n '主': 1189,\n '자녀': 8981,\n '넠': 4415,\n '엗': 6168,\n '겣': 3988,\n '인이': 8474,\n 'ᄐ': 390,\n '좡': 6550,\n '켭': 7027,\n '倡': 1325,\n '好': 1738,\n '旗': 2279,\n '핷': 7449,\n '垣': 1666,\n '隐': 3721,\n '汚': 2503,\n '仰': 1257,\n '얶': 6142,\n '痴': 2810,\n 'え': 902,\n '초': 6873,\n '거부': 9411,\n '렠': 5007,\n '벼': 5436,\n '🐔': 7992,\n '셒': 5781,\n '◁': 707,\n '엏': 6164,\n '햤': 7474,\n '민': 5332,\n '`': 65,\n '☚': 735,\n '됸': 4711,\n '诉': 3406,\n '그동안': 9721,\n '求': 2498,\n '겤': 3989,\n '納': 3006,\n '뎡': 4657,\n '액': 6097,\n '戊': 2121,\n '轮': 3517,\n '绿': 3068,\n '🌹': 7959,\n '貝': 3426,\n '뿐만': 9391,\n '文': 2262,\n '곳에': 9415,\n '욬': 6280,\n '究': 2943,\n 'ง': 317,\n '국민들이': 8730,\n '即': 1527,\n '퀸': 7083,\n '말이': 8584,\n '5년': 8907,\n '꿎': 4283,\n '곶': 4038,\n '자인': 9874,\n '팩': 7289,\n '达': 3532,\n '룸': 5071,\n '亥': 1227,\n '讎': 3391,\n 'ơ': 163,\n '눃': 4489,\n '죅': 6555,\n '兪': 1386,\n '\\uf0e8': 7725,\n '材': 2358,\n '톈': 7183,\n '🗺': 8091,\n '씉': 6051,\n '뤟': 5080,\n '펼': 7327,\n '月': 2340,\n '졀': 6514,\n '信': 1311,\n '丿': 1191,\n '⑴': 624,\n '줓': 6589,\n '區': 1504,\n '🤱': 8167,\n '픠': 7401,\n '로부터': 9974,\n '彰': 2001,\n '\\uf0a6': 7720,\n '⑰': 620,\n '훍': 7590,\n '濠': 2642,\n '뱁': 5382,\n '읂': 6362,\n '없고': 8562,\n '있어': 8366,\n '봔': 5476,\n '닾': 4587,\n '胃': 3125,\n '遠': 3577,\n '齒': 3893,\n '올려': 9165,\n '款': 2459,\n '頂': 3775,\n '16': 9262,\n '납': 4358,\n '교육을': 9465,\n '🤰': 8166,\n '余': 1283,\n '變': 3390,\n '贡': 3462,\n '하며': 8342,\n '군요': 8796,\n '잩': 6446,\n '잌': 6419,\n '\\uf151': 7731,\n '👹': 8026,\n '텢': 7171,\n '贴': 3464,\n '법률': 9037,\n '컥': 6994,\n 'ぱ': 942,\n '陳': 3713,\n '꿓': 4286,\n '\\x81': 96,\n '하였고': 9354,\n '匪': 1500,\n '✈': 782,\n '썩': 5970,\n '섿': 5772,\n '꼉': 4230,\n '㏓': 1165,\n '駁': 3823,\n '어떠한': 9849,\n '吸': 1580,\n '거라': 9989,\n '넊': 4396,\n 'ĺ': 156,\n '앞': 6094,\n '測': 2590,\n '이었': 9446,\n '㉩': 1133,\n '쓰는': 9766,\n '跡': 3482,\n '굘': 4074,\n '😙': 8115,\n '＜': 7881,\n '技': 2145,\n '圭': 1649,\n '情': 2073,\n '짔': 6655,\n 'ى': 298,\n '쳐': 6862,\n '명의': 9005,\n '定': 1806,\n '坊': 1655,\n '６': 7875,\n '롱': 5036,\n '샆': 5715,\n '濬': 2644,\n '퐁': 7352,\n '랑': 4954,\n '俊': 1306,\n '늬': 4541,\n '당신': 9019,\n '\\xad': 105,\n '国': 1638,\n '곕': 4017,\n 'ї': 265,\n '넙': 4409,\n '♪': 766,\n '줍': 6585,\n '쑫': 6028,\n '帶': 1920,\n '댠': 4606,\n '하다는': 9572,\n '뜁': 4907,\n '\\U000f02cf': 8191,\n '❤': 811,\n '¥': 100,\n '댖': 4599,\n '췐': 6924,\n '⅓': 510,\n '💡': 8044,\n '숱': 5852,\n 'ᆮ': 409,\n '鎖': 3657,\n '密': 1823,\n '이야기': 9267,\n '姑': 1753,\n '訣': 3329,\n '鉄': 3636,\n '인권': 8515,\n '홈': 7542,\n '六': 1389,\n '아이들이': 9361,\n '공원': 9121,\n '↗': 535,\n '넷': 4426,\n '먙': 5186,\n '貨': 3432,\n '필': 7407,\n '찰': 6799,\n '엌': 6161,\n '딜': 4782,\n '옉': 6205,\n '쉣': 5866,\n '황': 7561,\n '졔': 6522,\n '사태': 9758,\n '제1': 9570,\n '般': 3170,\n '괫': 4062,\n '꿋': 4281,\n '서비스': 9331,\n '우리나라의': 9995,\n 'l': 77,\n '큥': 7090,\n 'ヨ': 1043,\n '擔': 2227,\n '梨': 2406,\n '둔': 4716,\n '지키': 9132,\n '軸': 3501,\n '감을': 9755,\n '영향': 9453,\n '兩': 7792,\n '전혀': 8811,\n 'ʿ': 169,\n '쉬': 5868,\n '\\U000f0855': 8202,\n '슆': 5879,\n '茂': 3186,\n '賊': 3448,\n '됩니다': 8325,\n '당시': 8809,\n 'ᅵ': 403,\n '근거': 9713,\n '的': 2824,\n '상승': 9672,\n '정은': 9133,\n '채': 6811,\n '\\uf0fc': 7727,\n '準': 2599,\n '桂': 2397,\n '켜': 7021,\n '目': 2839,\n '정작': 9988,\n 'k': 76,\n '//': 8818,\n '댈': 4593,\n '팹': 7293,\n 'ị': 447,\n '集': 3735,\n '청원합니다': 8890,\n '구하고': 8999,\n '콫': 7043,\n '껃': 4207,\n '虹': 3250,\n '招': 2168,\n '먝': 5187,\n '勞': 7766,\n '命': 1593,\n '깻': 4193,\n '鵠': 3867,\n '밣': 5363,\n '何': 1282,\n '詞': 3338,\n '幇': 1924,\n '...': 8248,\n '긘': 4149,\n '찟': 6786,\n '怒': 7782,\n '然': 2670,\n '똨': 4871,\n '︙': 7851,\n 'う': 900,\n '다고': 8220,\n '쾰': 7059,\n '놯': 4476,\n '똗': 4864,\n '支': 2234,\n '깤': 4185,\n '←': 529,\n '】': 883,\n '烹': 2664,\n '醉': 3621,\n '🏿': 7987,\n '区': 1502,\n '님': 4552,\n '엮': 6181,\n '으면': 8261,\n '論': 3366,\n '쯥': 6771,\n '요구': 8689,\n '템': 7167,\n '도와': 8745,\n '小': 1851,\n '겷': 4000,\n '팛': 7278,\n '판매': 9118,\n '๑': 370,\n '🎑': 7974,\n '汝': 2504,\n '이를': 8602,\n '딓': 4777,\n '껙': 4215,\n '쿯': 7067,\n 'ດ': 371,\n '밨': 5368,\n '疇': 2797,\n '맸': 5172,\n '미세먼지': 9013,\n '륜': 5088,\n '엘': 6169,\n '阜': 3693,\n '다양': 9864,\n '흳': 7645,\n '부가': 9091,\n '曉': 2326,\n '퀭': 7080,\n 'news': 9726,\n '＊': 7863,\n 'ⅶ': 526,\n '淚': 2568,\n '롯': 5035,\n '폄': 7328,\n '쮝': 6763,\n '20': 8237,\n '뙬': 4882,\n '뭌': 5291,\n '더니': 9008,\n '越': 3475,\n '스': 5888,\n '\\ue1a7': 7672,\n '̑': 190,\n 'Γ': 206,\n '두': 4714,\n '正': 2465,\n '爲': 2691,\n '씼': 6066,\n '跳': 3484,\n '최근': 8917,\n '³': 111,\n '段': 2479,\n '왇': 6241,\n '처럼': 8378,\n 'ｋ': 7908,\n '삽': 5707,\n '짒': 6653,\n '龍': 3896,\n '헷': 7508,\n '☀': 723,\n '◊': 712,\n '兩': 1385,\n '올림픽': 9256,\n '맠': 5160,\n '청년': 8735,\n '곃': 4011,\n '눰': 4505,\n '손': 5802,\n '耐': 3101,\n '为': 1188,\n '峯': 1883,\n '밀': 5336,\n '砲': 2873,\n '인구': 9595,\n '氣': 2494,\n '託': 3326,\n '貞': 3427,\n '식으로': 8880,\n '쥤': 6607,\n '똘': 4865,\n '뿁': 5659,\n '浣': 2553,\n '커': 6993,\n '실업': 9700,\n '과': 4044,\n '핀': 7405,\n 'И': 233,\n '槪': 2429,\n '状': 2714,\n '是': 2303,\n '혜': 7525,\n '├': 683,\n '세를': 9152,\n '葬': 3211,\n '狡': 2719,\n '幽': 1939,\n 'i': 74,\n '자가': 8333,\n '㏜': 1166,\n '눌': 4494,\n '소를': 9339,\n '和': 1594,\n '４': 7873,\n '掌': 2191,\n '嫚': 1775,\n '婦': 1768,\n '쎅': 5983,\n 'co': 9021,\n 'ホ': 1030,\n '轍': 3513,\n '왛': 6249,\n '츄': 6933,\n '기억': 9984,\n '당한': 8697,\n '江': 2505,\n '恨': 2058,\n '똥': 4870,\n 'ᴠ': 438,\n '츱': 6944,\n '赤': 3469,\n '읿': 6407,\n '拜': 2169,\n '운영': 8559,\n '땄': 4800,\n '읇': 6367,\n '깁': 4161,\n '긎': 4144,\n '逆': 3551,\n '생각': 8226,\n '퉌': 7224,\n '시는': 9011,\n '돕': 4667,\n '像': 1355,\n '잛': 6433,\n '倾': 1331,\n '못하게': 9384,\n '\\uf0a7': 7721,\n '없애': 9036,\n '?': 32,\n '飮': 3809,\n '團': 1646,\n '幣': 1929,\n '遷': 3584,\n '⓸': 666,\n '쁨': 5681,\n '녹': 4453,\n '쯔': 6768,\n '꺨': 4201,\n '때문': 8285,\n '궝': 4107,\n '그래': 8402,\n '누가': 8992,\n '위반': 9258,\n '놓고': 8734,\n '雰': 3744,\n '쀼': 5675,\n '판결': 8839,\n '읃': 6363,\n '젉': 6481,\n '갯': 3933,\n '툋': 7212,\n '\\u200e': 458,\n '심을': 9552,\n '陸': 7827,\n '귄': 4114,\n '洋': 2537,\n '쑴': 6030,\n '纛': 3056,\n '흠': 7635,\n '했던': 8808,\n '수익': 9736,\n 'ⓒ': 650,\n '된다고': 8792,\n '투표': 9348,\n '어': 6140,\n '렛': 5004,\n '마': 5140,\n '付': 1250,\n '국내': 9012,\n '뼉': 5633,\n '靺': 3765,\n '건': 3960,\n '🛩': 8156,\n '亦': 1228,\n '꿔': 4287,\n '믜': 5329,\n '┳': 684,\n '분들이': 8957,\n '渚': 2584,\n '便': 1302,\n 'id': 9185,\n 'χ': 229,\n '器': 1623,\n '줕': 6591,\n '👊': 8012,\n '堆': 1674,\n '있었습니다': 9236,\n '공단': 9482,\n '보험': 8441,\n '웻': 6328,\n '녗': 4445,\n '죽': 6576,\n 'и': 248,\n '魂': 3852,\n '쯪': 6774,\n '펫': 7320,\n '못할': 9903,\n '볌': 5443,\n '사람이': 8494,\n '😜': 8116,\n '얊': 6121,\n '밓': 5349,\n '그게': 9827,\n '듸': 4770,\n '풇': 7374,\n '이전': 9214,\n '듵': 4768,\n '崧': 1893,\n 'ê': 133,\n '갑니다': 9454,\n '유공': 9897,\n '셩': 5791,\n '폰': 7346,\n '겿': 4007,\n '밌': 5342,\n '둉': 4713,\n '춣': 6906,\n '얒': 6129,\n '妇': 1742,\n '指': 2177,\n '銖': 3642,\n '벡': 5424,\n '勞': 1483,\n '搜': 2209,\n '빨리': 9098,\n '뭅': 5286,\n '랭': 4967,\n '탁': 7116,\n '녔': 4442,\n '요청': 8738,\n '췆': 6921,\n '챦': 6824,\n '언론': 8646,\n '\\uea40': 7689,\n '민주': 8526,\n '츠': 6939,\n '챗': 6818,\n '합리': 9589,\n '개혁': 9045,\n '잼': 6454,\n '묙': 5270,\n '苟': 3182,\n '法': 2531,\n '놋': 4462,\n '늙': 4526,\n '凶': 1423,\n '🐒': 7991,\n '쎈': 5984,\n '樓': 2434,\n '읉': 6369,\n '럭': 4981,\n '惡': 7818,\n '낡': 4353,\n '쎀': 5980,\n '찝': 6785,\n 'ǎ': 165,\n '¬': 104,\n '늫': 4540,\n '펐': 7312,\n '该': 3410,\n '퐝': 7357,\n '첤': 6839,\n '☘': 734,\n '👎': 8016,\n '韻': 3773,\n '가를': 9237,\n '짋': 6647,\n ',': 13,\n '대표': 8591,\n '사실': 8374,\n '携': 2212,\n '必': 2026,\n '아빠': 9932,\n '블': 5546,\n '쨩': 6699,\n '设': 3404,\n '吗': 1573,\n '話': 3343,\n '力': 1462,\n '뇐': 4480,\n '실시': 9503,\n '裂': 3281,\n '郊': 3599,\n '鼎': 3886,\n '쐘': 6018,\n '낫': 4359,\n '쓷': 6045,\n '이러': 8496,\n '갈수': 9647,\n '위협': 9429,\n '정부의': 8951,\n '傷': 1352,\n 'غ': 289,\n '늑': 4520,\n '나이': 9372,\n '麻': 3877,\n '엳': 6186,\n '🍌': 7964,\n '产': 1229,\n 'ㅋ': 1077,\n '蛇': 3252,\n 'ฯ': 348,\n 'â': 127,\n '에도': 8313,\n 'ល': 425,\n '禮': 2914,\n '부동산': 8537,\n '玻': 2740,\n '깨': 4188,\n '理': 2747,\n '서': 5745,\n '権': 2439,\n '댯': 4611,\n '챌': 6815,\n '설치': 8912,\n '낼': 4372,\n '蘿': 7755,\n '붘': 5520,\n '移': 2929,\n '沃': 2514,\n '에는': 8309,\n '대로': 8275,\n 'O': 48,\n '敏': 2245,\n '어린이': 8819,\n '하지': 8222,\n '匡': 1498,\n '12': 8491,\n 'ユ': 1041,\n '쳅': 6858,\n '消': 2560,\n '의심': 9787,\n '칬': 6960,\n '些': 1222,\n '중소': 9184,\n '려면': 9580,\n '대통령이': 9478,\n '씯': 6060,\n '类': 2994,\n '힝': 7661,\n '일어나': 9190,\n '汀': 2497,\n '있게': 8651,\n '듲': 4767,\n '떨어': 9000,\n '산업': 8897,\n '龐': 3897,\n '흏': 7626,\n '냘': 4382,\n '샐': 5722,\n '밗': 5353,\n '싻': 5937,\n '껭': 4221,\n '꺠': 4200,\n '執': 1669,\n '亨': 1230,\n '튑': 7234,\n '햅': 7455,\n '목숨': 9802,\n '媤': 1771,\n '￮': 7928,\n '龜': 7752,\n '흭': 7643,\n '🌳': 7955,\n '謙': 3374,\n '폇': 7330,\n '뚥': 4891,\n '많은': 8281,\n '멊': 5198,\n '므': 5320,\n '삘': 5688,\n '👣': 8018,\n ...}"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 테스트 문장\nsports_txt = \"프리미어리그 역대 개인 최다골 기록을 보유하고 있는 시어러가 손흥민의 골 결정력을 재차 극찬했다.\"\npetition_txt = \"이 글을 쓴 이유는 다름아닌 '전안법'시행 반대를 주장하기 위해서입니다. 먼저, '전안법'은 전기용품 및 생활용품을 판매하는 업체에서 KC인증마크를 의무적으로 받는 것입니다.\"\ncomment_txt = \"멋진 식사를 즐기기에 좋은 장소 - 채식 메뉴가 정말 훌륭했습니다. 당근 케이크는 아마도 내가 먹어본 디저트 중 최고였을 거예요.\""}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토큰화: 문서(string) -> 토큰들로 나누기.\ntoken_output = tokenizer.encode(sports_txt)\ntoken_output"}
+  expectedOutput={"Encoding(num_tokens=34, attributes=[ids, type_ids, tokens, offsets, attention_mask, special_tokens_mask, overflowing])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"sports_txt"}
+  expectedOutput={"'프리미어리그 역대 개인 최다골 기록을 보유하고 있는 시어러가 손흥민의 골 결정력을 재차 극찬했다.'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토큰화 결과를 확인\ntokens = token_output.tokens\ntokens"}
+  expectedOutput={"['프',\n '리',\n '미',\n '어',\n '리',\n '그',\n '역',\n '대',\n '개인',\n '최',\n '다',\n '골',\n '기록',\n '을',\n '보유',\n '하고',\n '있는',\n '시',\n '어',\n '러',\n '가',\n '손',\n '흥',\n '민',\n '의',\n '골',\n '결정',\n '력을',\n '재',\n '차',\n '극',\n '찬',\n '했다',\n '.']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토큰 id(정수) 로 조회\ntoken_ids = token_output.ids\nprint(token_ids)"}
+  expectedOutput={"[7390, 5123, 5330, 6140, 5123, 4128, 6180, 4589, 8414, 6891, 4563, 4027, 9449, 6364, 9442, 8209, 8219, 5908, 6140, 4980, 3902, 5802, 7638, 5332, 6384, 4027, 8940, 8644, 6449, 6793, 4129, 6795, 8565, 15]\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"petition_txt"}
+  expectedOutput={"\"이 글을 쓴 이유는 다름아닌 '전안법'시행 반대를 주장하기 위해서입니다. 먼저, '전안법'은 전기용품 및 생활용품을 판매하는 업체에서 KC인증마크를 의무적으로 받는 것입니다.\""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"token_output2 = tokenizer.encode(petition_txt)\nprint(token_output2)\ntoken_output2.tokens"}
+  expectedOutput={"Encoding(num_tokens=52, attributes=[ids, type_ids, tokens, offsets, attention_mask, special_tokens_mask, overflowing])\n['이',\n '글을',\n '쓴',\n '이유는',\n '다',\n '름',\n '아닌',\n \"'\",\n '전',\n '안',\n '법',\n \"'\",\n '시행',\n '반대',\n '를',\n '주장',\n '하기',\n '위해서',\n '입니다',\n '.',\n '먼저',\n ',',\n \"'\",\n '전',\n '안',\n '법',\n \"'\",\n '은',\n '전기',\n '용',\n '품',\n '및',\n '생활',\n '용',\n '품',\n '을',\n '판매',\n '하는',\n '업체',\n '에서',\n 'K',\n 'C',\n '인',\n '증',\n '마',\n '크',\n '를',\n '의무',\n '적으로',\n '받는',\n '것입니다',\n '.']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"token_output2.ids"}
+  expectedOutput={"[6396,\n 8577,\n 6044,\n 9246,\n 4563,\n 5107,\n 8323,\n 8,\n 6476,\n 6073,\n 5412,\n 8,\n 8656,\n 8658,\n 5101,\n 8953,\n 8301,\n 8580,\n 8212,\n 15,\n 8855,\n 13,\n 8,\n 6476,\n 6073,\n 5412,\n 8,\n 6360,\n 9353,\n 6278,\n 7375,\n 5345,\n 8437,\n 6278,\n 7375,\n 6364,\n 9118,\n 8208,\n 8692,\n 8210,\n 44,\n 36,\n 6400,\n 6625,\n 5140,\n 7091,\n 5101,\n 8521,\n 8253,\n 8546,\n 8299,\n 15]"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 개별 토큰 문자열의 ID를 조회\ntokenizer.token_to_id(\"이유는\")"}
+  expectedOutput={"9246"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# ID를 문자열로 조회\ntokenizer.id_to_token(9246)\n"}
+  expectedOutput={"'이유는'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# token id 리스트 -> 문자열(문서 str)\ntokenizer.decode(token_ids)"}
+  expectedOutput={"'프 리 미 어 리 그 역 대 개인 최 다 골 기록 을 보유 하고 있는 시 어 러 가 손 흥 민 의 골 결정 력을 재 차 극 찬 했다 .'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"' '.join(tokens)"}
+  expectedOutput={"'프 리 미 어 리 그 역 대 개인 최 다 골 기록 을 보유 하고 있는 시 어 러 가 손 흥 민 의 골 결정 력을 재 차 극 찬 했다 .'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"sports_txt"}
+  expectedOutput={"'프리미어리그 역대 개인 최다골 기록을 보유하고 있는 시어러가 손흥민의 골 결정력을 재차 극찬했다.'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"######################################\n# Wordpiece 방식으로 토크나이저 학습  #\n######################################\nfrom tokenizers.models import WordPiece # , BPE\nfrom tokenizers.trainers import WordPieceTrainer # , BpeTrainer\nfrom tokenizers import Tokenizer\nfrom tokenizers.pre_tokenizers import Whitespace\nimport time\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# Tokenizer 생성 - 모델(WordPiece)을 넣어서 생성.\nw_tokenizer = Tokenizer(\n    WordPiece(unk_token=\"<unk>\")\n)\n# Pre tokenizer 설정\nw_tokenizer.pre_tokenizer = Whitespace()\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# trainer 설정\nw_trainer = WordPieceTrainer(\n    vocab_size=20_000,\n    special_tokens=[\"<unk>\", \"<pad>\", \"<sos>\", \"<eos>\", \"<mask>\"]\n)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 학습\ns = time.time()\n\nw_tokenizer.train(\n    [\"data/petitions/petitions_corpus.txt\"],\n    trainer=w_trainer\n)\n\nprint(f\"걸린시간: {time.time() - s}초\")"}
+  expectedOutput={"걸린시간: 50.063268423080444초\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 저장\nsave_path = \"saved_model/tokenizers/petitions_wordpiece.json\"\nw_tokenizer.save(save_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 로드\nload_w_tokenizer = Tokenizer.from_file(save_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"w_tokenizer.get_vocab_size()\nw_tokenizer.get_vocab()"}
+  expectedOutput={"{'##최': 8959,\n '참고': 16453,\n '귐': 4119,\n '왝': 6254,\n '壻': 1706,\n '⏭': 606,\n '롄': 5028,\n '荣': 3197,\n '11': 15289,\n '##5': 8334,\n '拂': 2164,\n '렇': 5000,\n '##☘': 14714,\n '##ㅑ': 10847,\n '##汎': 12300,\n '##하면': 14977,\n '但': 1279,\n '##힢': 14740,\n '##矛': 14320,\n '좽': 6556,\n '##δ': 14624,\n '##甚': 14433,\n '뤗': 5081,\n '◑': 721,\n '##弾': 13501,\n '##😾': 10015,\n '##瘡': 12501,\n '퇸': 7210,\n '⚀': 773,\n '정책은': 18006,\n '소비자': 19813,\n '뼤': 5645,\n '##쥐': 9180,\n '##젋': 12693,\n '##릌': 14263,\n '카드': 16731,\n '廛': 1966,\n '딨': 4789,\n '##믈': 9475,\n '릍': 5117,\n '##지로': 16212,\n '##녾': 13451,\n '범죄를': 16445,\n '##🚋': 13416,\n '##췌': 10361,\n '锋': 3671,\n '貨': 3435,\n '어떻게': 15131,\n '##积': 13800,\n '##━': 11344,\n '##주십시요': 17651,\n '##꿎': 11482,\n '판사': 16198,\n '##책임': 17510,\n '##햅': 11327,\n '##祿': 13409,\n '##분들도': 19629,\n '喜': 1616,\n '##읔': 11438,\n '🕦': 8082,\n '실험': 19046,\n '##짬': 9825,\n '##栽': 12421,\n '그리고': 14971,\n '##들에게는': 17832,\n '이루어': 15571,\n '##외': 8508,\n '👏': 8020,\n '주십시오': 16288,\n '斥': 2269,\n '삯': 5698,\n '뤠': 5084,\n '##덪': 14725,\n '집중': 16971,\n '誅': 3349,\n '듑': 4751,\n '㎡': 1158,\n '##합니까': 16190,\n '피해자': 15469,\n '##話': 11615,\n '##비스': 15895,\n '삔': 5690,\n '훝': 7600,\n '##济': 14642,\n '##챴': 13123,\n '##솎': 11631,\n '象': 3424,\n '單': 1620,\n '차': 6796,\n '##亨': 14573,\n '##급': 8321,\n '##籍': 9987,\n '##체를': 16120,\n '##톽': 14752,\n '##偉': 14823,\n '㎜': 1153,\n '넔': 4408,\n '껐': 4215,\n '##☝': 14036,\n '他': 1252,\n '임명': 19359,\n '##심히': 15585,\n '주말': 17430,\n '上': 1176,\n '뀀': 4301,\n '##薰': 13942,\n '##조': 8392,\n '共': 1395,\n '##8조': 19463,\n '➖': 845,\n '##에도': 14983,\n '##등학생': 16771,\n '##쑈': 9638,\n '##웨': 9061,\n '이번': 15151,\n '##墓': 11226,\n '##ㅃ': 12150,\n '락': 4943,\n '턴': 7156,\n '##송': 8589,\n '##사에서': 18936,\n '##붙': 8873,\n '俸': 1317,\n '##헌': 8977,\n '⇔': 552,\n '##쥽': 11225,\n '아이들의': 18115,\n '퍡': 7306,\n '##컾': 14191,\n '摩': 2218,\n '왛': 6252,\n '샆': 5718,\n '音': 3774,\n '심판': 17583,\n '##欠': 14533,\n '補': 3289,\n '않는다는': 19545,\n '덭': 4635,\n '##ㅆ': 11201,\n '慶': 2107,\n '있는게': 19578,\n 'づ': 933,\n '##죌': 13721,\n '모릅니다': 18289,\n '##죠': 8577,\n '傷': 1355,\n '몰아': 17644,\n '교': 4074,\n '##긍': 9253,\n '##稅': 10798,\n '늣': 4535,\n '뭥': 5307,\n 'ວ': 378,\n '##固': 14761,\n '재발': 19738,\n '錯': 3655,\n '인간의': 18962,\n '##첼': 9362,\n '##샡': 10333,\n '##戍': 12850,\n '눈에': 19190,\n '수도권': 17507,\n '활용': 17062,\n '省': 2847,\n '병': 5450,\n '##轍': 11599,\n '##정에서': 16643,\n '경기': 16810,\n '❤': 814,\n '불': 5510,\n '##ㅡ': 8584,\n '##침': 8591,\n '##련': 8552,\n '칰': 6967,\n '공무': 19960,\n '보기': 17758,\n '벟': 5425,\n '##넘': 8751,\n '##뿍': 10962,\n '##ậ': 14268,\n '##장으로': 17229,\n '##긋': 9408,\n '##쟁': 8448,\n '##되며': 18787,\n '##樂': 12126,\n '冰': 1413,\n '##忠': 9535,\n '💩': 8051,\n '##쌀': 9299,\n '绝': 3068,\n '가중': 19502,\n '쐴': 6024,\n '♤': 763,\n '##們': 14370,\n '##ぜ': 13470,\n '##纔': 12706,\n '##給': 10080,\n '##소한': 19859,\n '##F': 8713,\n '黊': 3883,\n 'ư': 167,\n '볜': 5457,\n '뷱': 5540,\n '溪': 2606,\n '맬': 5171,\n '##콕': 9104,\n '최소한': 16326,\n '##鍼': 11677,\n '왜': 6253,\n '㉶': 1142,\n '기록': 16824,\n '靈': 3760,\n '์': 371,\n '##ec': 19536,\n '##웉': 13925,\n '##넗': 10923,\n '국민입니다': 19639,\n '##뱄': 13850,\n '烤': 2666,\n '🔉': 8064,\n '##이기': 16211,\n '이래': 18430,\n '탬': 7140,\n '##챈': 10680,\n '##밟': 8809,\n '##촞': 12050,\n 'ぐ': 912,\n '##嫁': 12802,\n '##♪': 12358,\n '느': 4522,\n '훉': 7590,\n '솔직': 16742,\n '샂': 5715,\n '##싹': 10352,\n '素': 3013,\n '정치를': 19394,\n '##防': 12464,\n '돌': 4667,\n '##개를': 18691,\n '👂': 8010,\n '캈': 6977,\n '혘': 7525,\n '어려': 15298,\n '심': 5925,\n '먹': 5192,\n '##飄': 13998,\n 'ゾ': 1004,\n '旋': 2280,\n '##며': 8476,\n '魄': 3856,\n '❖': 806,\n '##ㅅ': 9559,\n '가난': 18113,\n '㈔': 1120,\n '선택': 15801,\n '##口': 10187,\n '盡': 2838,\n '##중': 8503,\n '것은': 15057,\n '##솝': 11926,\n '沈': 2518,\n '##4조': 18284,\n '뻐': 5615,\n '즈': 6620,\n '디': 4781,\n '##☂': 12389,\n '어렵습니다': 18594,\n '쟈': 6465,\n '아직도': 16028,\n '毁': 2486,\n '眩': 2853,\n '##징': 8929,\n '즮': 6636,\n '##菲': 13157,\n '❺': 823,\n '瑕': 2755,\n '륳': 5099,\n '릭': 5127,\n '폣': 7344,\n '囊': 1629,\n '조항': 18459,\n '괴롭': 17536,\n '##泓': 12800,\n '신': 5914,\n '미리': 17738,\n '##柵': 12452,\n '##姜': 13629,\n '##恒': 14579,\n '亚': 1224,\n '장관': 15931,\n '##롷': 11413,\n '##Ｉ': 11683,\n '방안을': 18910,\n '##찢': 9711,\n '##㈀': 14829,\n '傭': 1351,\n '겆': 3974,\n '않으': 17449,\n '하시고': 19410,\n '대통령이': 16306,\n '미군': 19844,\n '환경을': 18964,\n '庵': 1960,\n '텋': 7165,\n '##ギ': 13601,\n '##ä': 11757,\n '##鳴': 12486,\n '글을': 15407,\n '##療': 14025,\n '逸': 3568,\n '몿': 5257,\n '##률': 8816,\n '샾': 5745,\n '제2': 15954,\n '盛': 2835,\n '##킬': 8609,\n '발': 5360,\n '실시': 16317,\n '꿈': 4282,\n '살고': 15493,\n 'د': 282,\n '생명을': 18160,\n '##坦': 14890,\n '##賞': 11285,\n '음식': 18005,\n '##士': 10359,\n '쬡': 6747,\n '##기간': 15583,\n '戲': 2136,\n '##쯀': 14205,\n '謹': 3383,\n '豕': 3422,\n '##億': 9552,\n '##캑': 13078,\n '##ー': 11471,\n '##難': 12302,\n '생각도': 19683,\n '梁': 2404,\n '🏽': 7989,\n '👆': 8011,\n '숄': 5834,\n '우리가': 15905,\n '##필': 8686,\n '##遡': 14435,\n '꿂': 4279,\n '##倻': 14794,\n '낲': 4369,\n '##하': 8254,\n '단순': 16156,\n '틑': 7259,\n '➩': 848,\n '죚': 6565,\n '💡': 8047,\n '##깥': 9346,\n '系': 3004,\n '坑': 1661,\n '域': 1671,\n '毒': 2490,\n '멿': 5224,\n '理': 7838,\n '##겠': 8534,\n '퇵': 7209,\n '##tion': 17207,\n '##뉠': 11328,\n '👺': 8030,\n '船': 3175,\n '##랫': 9096,\n '##폭행': 19265,\n '떄': 4819,\n '지출': 18879,\n '##薦': 11721,\n '벢': 5428,\n '##죡': 11442,\n '영원히': 19986,\n '사는': 15653,\n '핚': 7424,\n '##롓': 13813,\n '##밎': 9055,\n '吾': 1586,\n '곴': 4039,\n '한국에': 18429,\n '##霽': 14106,\n '신고를': 17729,\n '##抵': 14608,\n '##🤕': 14143,\n '士': 1704,\n '必': 2029,\n '슴': 5897,\n '豪': 3425,\n '셜': 5789,\n '끞': 4334,\n '普': 2317,\n '40': 15760,\n '伤': 1272,\n '늬': 4544,\n '괄': 4052,\n '##부부': 18471,\n '茶': 3192,\n '##孩': 12532,\n '##잽': 10846,\n '##錄': 13573,\n '##［': 11303,\n '悲': 2073,\n '쉽게': 16229,\n '##臟': 11646,\n '발언': 16782,\n '##공무원': 15234,\n '##ッ': 13973,\n '##権': 11697,\n '##볶': 9526,\n '##风': 14534,\n '択': 2158,\n '##名': 8910,\n '잩': 6449,\n '싵': 5934,\n '踊': 3488,\n '##闻': 13995,\n '🚎': 8150,\n '##ㅡㅡㅡㅡ': 19337,\n '두고': 16760,\n '돚': 4673,\n '정책을': 15858,\n '##갭': 10999,\n '간단': 17899,\n '鉉': 3640,\n '##歳': 12987,\n '##後': 9727,\n '차이가': 18507,\n '😁': 8096,\n '##에대한': 18474,\n '장난': 17129,\n '##ئ': 12515,\n '〃': 875,\n '##몾': 10077,\n 'μ': 225,\n '논리': 19929,\n '내년': 17286,\n '##喻': 14056,\n '##킝': 11458,\n '耳': 3106,\n '자료': 17137,\n '##겁니까': 16477,\n '명의': 19288,\n '##님': 8445,\n '돱': 4683,\n 'γ': 218,\n '군대를': 18546,\n '##지면': 16765,\n '##쳔': 9119,\n '세상': 15902,\n '##见': 13994,\n '##한거': 19282,\n '.': 18,\n '##권이': 17224,\n '킈': 7105,\n '參': 1541,\n '서울에': 19474,\n '̑': 193,\n '𖤐': 7938,\n '춰': 6919,\n '≀': 579,\n '##눼': 10574,\n '기반': 19325,\n '조성': 18002,\n '대한민국에': 18008,\n '##▩': 14734,\n '숰': 5854,\n '##랄': 9007,\n '##찬': 8965,\n '##퉁': 9101,\n '##험': 8343,\n '##샬': 11116,\n '##캇': 12407,\n '##炙': 13879,\n '##확': 8523,\n '강제': 15936,\n '##全': 11587,\n '끚': 4330,\n '##u': 8825,\n '##엎': 9483,\n '##뮥': 14314,\n '##轮': 11478,\n '범': 5414,\n '대법': 16264,\n '##릳': 14037,\n '⋇': 589,\n '다양한': 17056,\n '력': 5013,\n '일반행정': 15540,\n '##닭': 9451,\n '긤': 4154,\n '썬': 5975,\n '##晉': 13536,\n '책임을': 16157,\n '弓': 1979,\n '##폐': 8429,\n '쉬는': 19850,\n '퉜': 7229,\n '##뇄': 11297,\n '##濯': 12369,\n '☎': 731,\n '##嬉': 13612,\n '끔': 4326,\n '구매': 16537,\n '##샠': 13057,\n '깤': 4188,\n '##도': 8220,\n '핑': 7415,\n '##ょ': 11399,\n '##д': 11561,\n '긑': 4148,\n '악용': 16809,\n '🌋': 7947,\n '##맵': 9449,\n '퀘': 7081,\n '있음': 16079,\n '千': 1509,\n '##仲': 14514,\n 'つ': 932,\n '##븅': 10456,\n '姬': 1764,\n '##殘': 11731,\n '인상': 16051,\n '##엑': 9562,\n '중학교': 17693,\n '🍠': 7971,\n '뭄': 5288,\n '유출': 19603,\n '늘려': 18277,\n '쩟': 6715,\n '##ả': 12345,\n '##캣': 10981,\n '##｣': 11796,\n '어린': 15235,\n 'ή': 215,\n '褻': 3298,\n 'υ': 231,\n '置': 3078,\n '##헐': 9830,\n '##予': 14643,\n '##한국당': 16834,\n '##波': 11424,\n '시각': 19222,\n '、': 873,\n '##쎵': 14511,\n '∐': 565,\n '做': 1340,\n '##翕': 13597,\n '略': 2794,\n '효과': 16360,\n '##밨': 9908,\n '우리나라에서': 19616,\n '史': 1562,\n '##鐵': 13896,\n '⋯': 590,\n '##츨': 9375,\n '아닌가': 16928,\n '参': 1540,\n '##갋': 12599,\n '술': 5845,\n '억': 6144,\n '컦': 6998,\n '웽': 6332,\n '욱': 6288,\n '국민': 14903,\n '##，': 10347,\n '##잛': 12492,\n 'ᄂ': 384,\n '##顧': 10610,\n '##修': 12729,\n '##－': 13914,\n '##束': 12899,\n '##문이': 19122,\n '##줘야': 16586,\n '보입니다': 17170,\n '나옵니다': 18963,\n '궁': 4096,\n '녇': 4440,\n '##챦': 10370,\n '문제': 14946,\n '##㈜': 10787,\n '겷': 4003,\n '맹': 5176,\n '##폭력': 17001,\n '豚': 3423,\n '预': 3797,\n '禮': 7820,\n '짜': 6666,\n '##ش': 13843,\n '##톄': 11163,\n '해결': 15122,\n 'น': 332,\n '##뎐': 12821,\n '줬': 6600,\n '##탄': 8691,\n '이상의': 17020,\n '兇': 1378,\n '여름': 17979,\n '藍': 7765,\n '##합니다': 14904,\n '카': 6969,\n '잛': 6436,\n '##⑨': 10166,\n '곃': 4014,\n '老': 7772,\n '阪': 3697,\n '텽': 7183,\n '⇆': 545,\n '##汲': 13384,\n '基': 1674,\n '##흘': 9056,\n '쌘': 5956,\n '글이': 19613,\n '폭행': 15862,\n '双': 1545,\n '尊': 1850,\n '▅': 690,\n 'ی': 303,\n '##知': 9965,\n '##건가요': 16282,\n '그저': 16616,\n '##소년': 18182,\n '컼': 7007,\n '##に': 9819,\n '##조선': 18144,\n '료': 5059,\n '##en': 16941,\n '##릾': 13327,\n '업체': 16391,\n '##쟜': 11397,\n '제기': 16593,\n '⓵': 666,\n '##체육': 19851,\n '顔': 3789,\n '빈': 5563,\n '♩': 768,\n '마시고': 17027,\n '##辰': 10616,\n '##인을': 15505,\n '교사': 15882,\n '곔': 4019,\n '##뎋': 14136,\n '評': 3340,\n '』': 884,\n '領': 7818,\n '##눟': 9964,\n '㉓': 1124,\n '##列': 14221,\n '😍': 8108,\n '别': 1440,\n '퓸': 7390,\n '##寬': 13473,\n '##莞': 14253,\n '비슷한': 18519,\n '귀': 4115,\n '선출직': 18179,\n '##居': 9572,\n '되었': 15331,\n '꽬': 4262,\n '##뜽': 13052,\n '##책': 8425,\n '쌋': 5948,\n '##ᅟ': 12339,\n '갬': 3934,\n '操': 2229,\n '아무': 15044,\n '있으': 16610,\n '똰': 4878,\n '##생활': 15521,\n '힢': 7666,\n '몰': 5247,\n '곗': 4021,\n '##쫓': 8543,\n '##니': 8215,\n '##씃': 12332,\n '##믓': 9748,\n '슈': 5883,\n '##誣': 14862,\n '만큼': 16382,\n '##류를': 19421,\n '##季': 13970,\n '##吾': 13169,\n '##愿': 11317,\n '기각': 19236,\n '領': 3784,\n '₂': 502,\n '坦': 1663,\n '##븧': 14728,\n '##뜰': 9126,\n '##럐': 12553,\n '취업': 15813,\n '위해서는': 17142,\n '콋': 7036,\n '##쎠': 12081,\n '엔진': 19009,\n '##텽': 13888,\n '위험': 15736,\n '재판을': 19737,\n '컈': 6995,\n '##B': 8714,\n '##魁': 13494,\n '##욘': 11220,\n '##릋': 14824,\n '##还': 12727,\n '쳎': 6864,\n '##渠': 13614,\n '##1': 8377,\n '##되지': 15522,\n '##賃': 12093,\n '감옥': 18476,\n 'ン': 1054,\n '켞': 7026,\n '##郞': 11897,\n '##권익': 19673,\n '休': 1269,\n '##背': 14551,\n '##恤': 14071,\n '嶋': 1898,\n '어느정도': 18319,\n '##縫': 14289,\n '釘': 3634,\n '嫡': 1779,\n '輔': 3506,\n '##糞': 12217,\n '７': 7879,\n '遁': 3569,\n '砂': 2874,\n '##ㄸ': 10449,\n '##굲': 13045,\n '욈': 6264,\n '##꿜': 11834,\n '##踊': 13773,\n '##增': 11105,\n '##랍': 8704,\n '👌': 8017,\n '월': 6311,\n '##<': 9393,\n '##해주는': 17390,\n '쥔': 6606,\n '##좁': 9757,\n '푱': 7370,\n '##휀': 8942,\n '궝': 4110,\n '##셨으면': 15683,\n '勤': 1489,\n '##傳': 10438,\n '철저한': 17946,\n '##◦': 13792,\n '##직원': 16873,\n '謨': 3381,\n '샣': 5734,\n '쫌': 6731,\n '##꺠': 9286,\n '몼': 5254,\n '̣': 196,\n '獨': 2730,\n '憲': 2111,\n '偶': 1344,\n '캄': 6973,\n '폡': 7343,\n '##쭈': 9704,\n '벨': 5431,\n '실': 5918,\n '왠': 6255,\n '##썩': 9283,\n '##서비스': 18327,\n '\\U000f02ea': 8195,\n '몯': 5246,\n '障': 3728,\n '제1항': 17111,\n '剽': 1458,\n '뮥': 5317,\n '댤': 4611,\n '##〔': 14808,\n '북한의': 17016,\n '위해서라도': 19507,\n 'ャ': 1041,\n '꺄': 4199,\n '##깓': 9147,\n '##탔': 9588,\n '하나도': 18033,\n '듹': 4774,\n '桎': 2402,\n '꿁': 4278,\n '##较': 10236,\n '##隆': 12344,\n '달라고': 18512,\n '군사': 17437,\n '機': 2448,\n '것입니까': 18392,\n '쨚': 6697,\n '헣': 7503,\n '##삵': 10415,\n '랗': 4961,\n '퀌': 7080,\n '낭비': 16992,\n '晋': 2312,\n '##와대': 15194,\n '##け': 10200,\n '강하게': 19534,\n '생길': 19178,\n '##얻': 9337,\n '닝': 4560,\n '##규': 8800,\n '︙': 7854,\n '##奚': 14237,\n '##졓': 14049,\n '##温': 13873,\n '·': 207,\n '동일한': 18580,\n 'θ': 222,\n '##輪': 12074,\n '몀': 5225,\n '대통령님께서': 18668,\n '욧': 6279,\n '##해도': 15281,\n '욘': 6273,\n '好': 1741,\n '부모가': 19100,\n '🛇': 8156,\n '##淨': 12630,\n '봤습니다': 19793,\n '##문제를': 19659,\n '##判': 10770,\n '잘못을': 18542,\n '##晝': 12972,\n '##\\uf34b': 11799,\n '대부분': 15393,\n '劈': 1461,\n 'ở': 455,\n '̌': 190,\n '1일': 19245,\n '컴': 7002,\n '쫍': 6732,\n '야당': 18070,\n '行': 3268,\n '훗': 7598,\n '🛩': 8159,\n '국세': 19601,\n '##하게': 14924,\n '목적': 17246,\n '펨': 7321,\n '##좡': 10532,\n '##부탁드립니다': 19557,\n '##리가': 15189,\n '는': 4524,\n '피해자는': 18149,\n '##©': 10935,\n '근로': 15159,\n '##폑': 11777,\n '利': 7833,\n '臥': 3155,\n 'ブ': 1028,\n '宴': 1820,\n '졷': 6536,\n 'ง': 320,\n '##뎔': 14087,\n '##믐': 10835,\n '##넨': 9961,\n '묀': 5269,\n '철저히': 17022,\n '##戌': 11408,\n '사회에서': 18735,\n '##슛': 11879,\n '그대로': 16112,\n '산업': 16144,\n '##丈': 12996,\n '##첫': 8860,\n '쓰는': 17144,\n '시스템을': 19174,\n '##임대': 18124,\n '##悚': 14178,\n '립': 5134,\n 'ื': 358,\n '般': 3173,\n '##澈': 12686,\n '피해': 14962,\n '봃': 5466,\n '##滨': 12648,\n '킳': 7111,\n '자연': 16414,\n '덛': 4622,\n '이게': 15346,\n '##하네요': 17451,\n '限': 3707,\n '##규직': 15564,\n '샇': 5719,\n '콬': 7047,\n '다음': 15452,\n '적극': 16066,\n '숏': 5836,\n '텥': 7175,\n '##沿': 11548,\n '価': 1300,\n '만드는': 16574,\n '##덜': 9210,\n '怠': 2045,\n '딉': 4777,\n '##훨': 9950,\n '불러': 17849,\n '幢': 1931,\n '##幕': 12836,\n '##뼈': 9506,\n '吳': 1581,\n '##것에': 19330,\n '💔': 8036,\n '위해': 14991,\n '<mask>': 4,\n '비밀': 19238,\n '##消': 10754,\n '幟': 1930,\n '挺': 2184,\n '##l': 8640,\n '쾨': 7061,\n '##抗': 11574,\n '진심으로': 18941,\n '앛': 6094,\n '맔': 5153,\n '##老': 13191,\n '##世': 10917,\n '##作': 10429,\n '竟': 2959,\n '옷': 6233,\n '##談': 10566,\n '##er': 15972,\n '닜': 4559,\n '딲': 4796,\n '鞭': 3771,\n '##的': 9134,\n '##长': 12653,\n '##폡': 14369,\n '匡': 1501,\n '##鈴': 10175,\n '##态': 12665,\n '孫': 1796,\n 'ન': 312,\n '##탛': 13360,\n '##먄': 9413,\n '됡': 4702,\n '쬭': 6749,\n '##룀': 13079,\n '스포츠': 17281,\n '〓': 887,\n '츕': 6940,\n '##帶': 10428,\n '륐': 5087,\n '株': 2394,\n '##상의': 17265,\n '현실적으로': 18873,\n '##칼': 8995,\n '##둣': 9571,\n '죹': 6576,\n '##옞': 13624,\n '央': 1722,\n '32': 19724,\n '##기에': 15062,\n '##쏵': 14812,\n '羞': 3087,\n '##扮': 14038,\n '인원': 18599,\n '길이': 19471,\n '##****': 17214,\n '伽': 1277,\n '7': 27,\n '李': 2360,\n '잋': 6421,\n '안타': 16348,\n '공원조성': 18749,\n '见': 3314,\n '##휘': 8555,\n '苟': 3185,\n '##et': 18760,\n '국민신문': 18309,\n '짢': 6670,\n '##잗': 12425,\n '##딥': 10281,\n '忽': 2040,\n '덬': 4634,\n '##체류': 18304,\n '몸이': 18877,\n '읆': 6369,\n '##보다': 15042,\n '##즘': 8899,\n '쮜': 6765,\n '☤': 746,\n '背': 3129,\n '##[': 10650,\n '나라에': 17882,\n '##해준': 18618,\n '##み': 10122,\n '횽': 7586,\n '##겥': 12749,\n '##矓': 14845,\n '헚': 7496,\n '이름': 15983,\n '兩': 1388,\n '녑': 4443,\n '##솅': 12681,\n '##ᅥ': 9350,\n '##둬': 9269,\n ...}"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# token(str) -> id 조회\nw_tokenizer.token_to_id(\"##하면\")"}
+  expectedOutput={"14977"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# id -> token\nw_tokenizer.id_to_token(12316)"}
+  expectedOutput={"'##켁'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토큰화: 인코딩 (문서->토큰)\nencoding = w_tokenizer.encode(sports_txt)\nencoding\n"}
+  expectedOutput={"Encoding(num_tokens=34, attributes=[ids, type_ids, tokens, offsets, attention_mask, special_tokens_mask, overflowing])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# token들 조회\nencoding.tokens"}
+  expectedOutput={"['프',\n '##리',\n '##미',\n '##어',\n '##리',\n '##그',\n '역',\n '##대',\n '개인',\n '최',\n '##다',\n '##골',\n '기록',\n '##을',\n '보유',\n '##하고',\n '있는',\n '시',\n '##어',\n '##러',\n '##가',\n '손',\n '##흥',\n '##민',\n '##의',\n '골',\n '결정',\n '##력을',\n '재',\n '##차',\n '극',\n '##찬',\n '##했다',\n '.']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"encoding.ids"}
+  expectedOutput={"[7393,\n 8304,\n 8283,\n 8291,\n 8304,\n 8347,\n 6183,\n 8474,\n 15090,\n 6894,\n 8216,\n 8391,\n 16824,\n 8279,\n 16336,\n 14895,\n 14907,\n 5911,\n 8291,\n 8472,\n 8224,\n 5805,\n 8791,\n 8293,\n 8258,\n 4030,\n 15625,\n 15271,\n 6452,\n 8263,\n 4132,\n 8965,\n 15375,\n 18]"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# encoding ids 목록으로 다시 문자열로 변환: 디코딩\nresult = w_tokenizer.decode(encoding.ids)\nresult"}
+  expectedOutput={"'프 ##리 ##미 ##어 ##리 ##그 역 ##대 개인 최 ##다 ##골 기록 ##을 보유 ##하고 있는 시 ##어 ##러 ##가 손 ##흥 ##민 ##의 골 결정 ##력을 재 ##차 극 ##찬 ##했다 .'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"result2 = \"\"\nfor token_id in encoding.ids:\n    token = w_tokenizer.id_to_token(token_id)\n    if token.startswith(\"##\"): # 연결토큰\n        result2 += token[2:]\n    else: # 어절 시작토큰\n        result2 += \" \" + token\n\nprint(result2.strip())"}
+  expectedOutput={"프리미어리그 역대 개인 최다골 기록을 보유하고 있는 시어러가 손흥민의 골 결정력을 재차 극찬했다 .\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"###########################\n# Unigram 토크나이저 학습 #\n###########################"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"sports_txt = \"프리미어리그 역대 개인 최다골 기록을 보유하고 있는 시어러가 손흥민의 골 결정력을 재차 극찬했다.\"\npetition_txt = \"이 글을 쓴 이유는 다름아닌 '전안법'시행 반대를 주장하기 위해서입니다. 먼저, '전안법'은 전기용품 및 생활용품을 판매하는 업체에서 KC인증마크를 의무적으로 받는 것입니다.\"\ncomment_txt = \"멋진 식사를 즐기기에 좋은 장소 - 채식 메뉴가 정말 훌륭했습니다. 당근 케이크는 아마도 내가 먹어본 디저트 중 최고였을 거예요.\""}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"from tokenizers import Tokenizer\nfrom tokenizers.models import Unigram   #, BPE, WordPiece\nfrom tokenizers.trainers import UnigramTrainer  #, BpeTrainer, WordPieceTrainer\nfrom tokenizers.pre_tokenizers import Whitespace\nimport time "}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 토크나이저 객체 생성\n## Unigram()은 학습을 위해서 생성할 경우 unk_token을 설정하지 않는다.\n### Trainer의 Special Token중에 0번 토큰을 unk_token으로 사용한다.\nu_tokenizer = Tokenizer(\n    Unigram()\n)\nu_tokenizer.pre_tokenizer = Whitespace()\n\n# Train 생성\nu_trainer = UnigramTrainer(\n    vocab_size = 20000,\n    special_tokens=[\"<unk>\", \"<pad>\"],\n    min_frequency=10\n)\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 학습\ns = time.time()\n\nu_tokenizer.train(\n    [\"data/petitions/petitions_corpus.txt\"],\n    trainer=u_trainer\n)\n\nprint(f\"걸린시간: {time.time() - s}초\")"}
+  expectedOutput={"걸린시간: 235.19741082191467초\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 저장\nsave_path = \"saved_model/tokenizers/petitions_unigram.json\"\nu_tokenizer.save(save_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 로드\nload_u_tokenizer = tokenizer.from_file(save_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"comment_txt"}
+  expectedOutput={"'멋진 식사를 즐기기에 좋은 장소 - 채식 메뉴가 정말 훌륭했습니다. 당근 케이크는 아마도 내가 먹어본 디저트 중 최고였을 거예요.'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 인코딩\nencoding = u_tokenizer.encode(comment_txt)\nencoding.tokens"}
+  expectedOutput={"['멋진',\n '식사',\n '를',\n '즐기',\n '기에',\n '좋은',\n '장소',\n '-',\n '채',\n '식',\n '메뉴',\n '가',\n '정말',\n '훌륭',\n '했습니다',\n '.',\n '당',\n '근',\n '케이',\n '크',\n '는',\n '아마도',\n '내가',\n '먹어',\n '본',\n '디',\n '저',\n '트',\n '중',\n '최고',\n '였',\n '을',\n '거예요',\n '.']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"encoding.ids"}
+  expectedOutput={"[11930,\n 4704,\n 11,\n 5685,\n 1047,\n 317,\n 2275,\n 66,\n 507,\n 249,\n 12447,\n 9,\n 131,\n 12592,\n 171,\n 2,\n 158,\n 839,\n 6648,\n 1087,\n 10,\n 6334,\n 651,\n 5650,\n 274,\n 1175,\n 134,\n 421,\n 56,\n 1712,\n 2124,\n 5,\n 10838,\n 2]"}
+  whyMessage=""
+/>
+
+<SummaryBox 
+  title="서브워드 토큰화(Subword Tokenization) 핵심 요약"
+  points={[
+    "서브워드 토큰화는 자주 등장하는 단어는 그대로 두고, 희귀한 단어는 더 작은 의미 단위(Subword)로 쪼개는 방식입니다.",
+    "미등록어(OOV) 문제를 효과적으로 해결하며, 어휘 사전(Vocabulary)의 크기를 효율적으로 유지할 수 있습니다.",
+    "BPE(Byte-Pair Encoding)는 빈도수를 기반으로 글자 쌍을 병합해 나가는 대표적인 방식입니다. (GPT 등에서 사용)",
+    "WordPiece는 BPE와 유사하지만 빈도수 대신 확률 기반(score)으로 병합을 결정하며 BERT 모델에 적용되었습니다."
+  ]}
+/>
+
+## 📖 핵심 용어 사전
+
+<Glossary 
+  terms={[
+    { term: "Subword Tokenization", definition: "단어를 더 작은 단위(subword)로 나누어 텍스트를 토큰화하는 기법. OOV 문제 해결에 탁월합니다." },
+    { term: "BPE (Byte Pair Encoding)", definition: "연속된 두 글자 쌍(Pair) 중 가장 자주 등장하는 쌍을 병합하여 새로운 토큰으로 추가하는 하향식 압축/토큰화 알고리즘." },
+    { term: "WordPiece", definition: "글자 쌍의 등장 확률(score)을 기반으로 토큰을 병합하는 알고리즘. 구글의 BERT에 사용되었습니다." },
+    { term: "Unigram", definition: "가능한 모든 서브워드 후보군에서 출발하여, 전체 확률을 최대화하는 방향으로 불필요한 서브워드를 제거해 나가는 알고리즘." }
+  ]}
+/>
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "단어 단위 토큰화의 단점인 미등록어(OOV) 문제를 해결하기 위해 도입된 토큰화 기법으로, 자주 등장하는 글자 쌍을 병합하여 사전 크기를 유지하면서도 희귀 단어를 쪼개어 처리하는 기법은?",
+      options: ["어절 기반 토큰화", "서브워드 토큰화(Subword Tokenization)", "형태소 분석(Morpheme Analysis)", "TF-IDF"],
+      correctAnswer: "서브워드 토큰화(Subword Tokenization)",
+      explanation: "서브워드 토큰화는 OOV 문제를 완화하고 어휘 사전 크기를 최적화하는 핵심 기법입니다."
+    },
+    {
+      question: "OpenAI의 GPT 모델 등에서 널리 사용되며, 가장 빈도수가 높은 연속된 글자 쌍(Pair)을 반복적으로 병합하여 서브워드 사전을 구축하는 알고리즘은?",
+      options: ["BPE (Byte Pair Encoding)", "WordPiece", "Unigram", "Word2Vec"],
+      correctAnswer: "BPE (Byte Pair Encoding)",
+      explanation: "BPE 알고리즘은 빈도수 기반으로 문자 쌍을 묶어 서브워드를 생성하는 방식입니다."
+    },
+    {
+      question: "Hugging Face의 tokenizers 라이브러리에서 어휘 사전에 없는 텍스트를 처리할 때 사용하는 대표적인 특수 토큰(Special Token)은?",
+      options: ["[CLS]", "[SEP]", "[UNK]", "[PAD]"],
+      correctAnswer: "[UNK]",
+      explanation: "[UNK] (Unknown) 토큰은 어휘 사전에 등록되지 않은 단어(OOV)를 대체하는 특수 토큰입니다."
+    }
+  ]}
+/>

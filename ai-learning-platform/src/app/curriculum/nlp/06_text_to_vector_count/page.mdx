@@ -1,0 +1,376 @@
+import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Glossary } from '@/components/glossary';
+
+# NLP(Natural Language Processing)
+
+## 자연어
+- 사람이 일상적으로 사용하는 언어를 말한다.
+    - 어떤 목적을 가지고 사람이 만든 것이 아니라 **자연적으로 만들어진 언어**를 말한다.
+- **형식 언어(인공언어)**
+    - 특정 목적을 위해 사람이 인위적으로 만든 언어로 자연어의 대척점에 있는 언어 개념.
+    - 예: 프로그래밍 언어
+
+## 자연어 처리 (NLP)
+- 자연어 처리(Natural Language Process)는 컴퓨터가 인간의 언어를 이해하고 분석하는 분야를 말한다.
+- 자연어 처리도 오래된 분야인데 딥러닝이 적용되면서 획기적인 발전을 이루었다.     
+
+# Text to Vector(Text Vectorization)
+
+1. **Text Vectorization의 정의**
+   - 자연어(텍스트) 데이터를 컴퓨터가 이해할 수 있는 숫자 벡터로 변환하는 과정.
+   - 비정형 텍스트를 머신러닝 모델이 처리할 수 있는 수치 형태로 표현하며, 이 과정을 통해 컴퓨터는 단어와 문장, 문단을 수학적 표현으로 다룰 수 있다.
+   
+   ![nlp_text_to_vector_outline](figures/nlp_text_to_vector_outline.png)
+2. **Feature 추출**
+   - 자연어 텍스트에서 output을 계산하는데 필요한 **중요한 특징(특성-feature)들**을 뽑아내어 활용할 수 있게 한다.
+   - 텍스트의 의미적, 문법적 특성을 수치화한다.
+   - 단어나 문장 간의 관계를 벡터 공간에서 표현 할 수 있다.
+   - 텍스트 데이터의 패턴을 발견하고 분석하는데 필수적인 전처리 과정이 feature 추출이다.
+
+3. **활용 분야**
+   - 벡터화된 텍스트는 머신러닝 알고리즘이나 딥러닝 모델에 입력되어 분류, 군집화, 감성 분석 등 다양한 자연어 처리 작업에 활용된다.
+   - 벡터화된 데이터는 두 텍스트 간의 유사도를 비교하는 데에도 사용될 수 있다. 이를 통해 비슷한 문장, 단어, 문서 등을 효과적으로 찾을 수 있다.
+## 주요 방법론
+   1. **Count-Based Word Representation**
+       - 단어가 나오는 횟수(출연 빈도수) 기반 표현방식
+       - Bag of word, TF-IDF
+   2. **Word Embedding**
+       - 단어를 **고정된 Vector로 표현**한다. 고정됐다는 것은 문맥에 상관없이 같은 단어는 같은 값으로 표현한다.
+       - Word2Vec, Fastext, Glove
+   3. **Contextualized Word Embedding**
+       - 문맥을 고려한 Word Embedding 방식. 단어가 문맥에 따라 의미가 바뀌는 **동적 Vector 표현방식**이다.
+       - ELMo, BERT, GPT2, RoBERTa
+
+# Count-Based Word Representation
+
+- Bag Of Words(BoW)라고 한다.
+- 주요 방식
+    - DTM(Document Term Matrix)/TDM(Term Document Matrix)
+    - TF-IDF
+
+
+## Bag Of Words(BoW)
+
+-   **단어의 출현 빈도에만 집중해 단어를 표현**(word representation) 하는 방법으로 단어의 순서는 전혀 고려하지 않는다.
+    - Concept: **많이 나온 단어가 중요한 단어이다.**
+
+### DTM/TDM
+
+-   문서를 구성하는 단어들이 몇 번 나왔는지를 표현하는 행렬로 Vector화 한다.
+-   DTM(Document-Term Matrix)
+    -   행: 문서번호, 열: 모든 문서에 나온 단어
+    -   값: 출연 빈도수
+-   TDM(Term-Document Matrix)
+    -   행: 단모든 문서에 나온 단어, 열: 문서번호
+    -   값: 출연 빈도수
+-   DTM과 TDM은 동일한 정보를 담고 있으며, 두 행렬은 행과 열의 역할만 서로 바뀐 형태이다
+
+##### DTM 구조
+|-|단어1|단어2|단어3|단어4|...|
+|-|-|-|-|-|-|
+|문서1|1|0|3|5|...|
+|문서2|0|0|2|0|...|
+|문서3|0|15|20|0|...|
+|...|...|...|...|...|...|
+
+
+#### 구현방법
+
+1. 어휘 사전(vocabulary) 생성
+    - 전체 문서에 나온 모든 단어들을 수집하고 각 단어들에 고유 정수 index를 부여한다.
+2. 문장과 단어간의 DTM/TDM Matrix를 만든다.
+
+#### scikit-learn CountVectorizer 이용
+
+-   빈도수 기반 Vector화 지원 Text 전처리 클래스
+-   **주요 생성자 매개변수**
+    -   stop_word :stopword 지정
+        -   str: "english" - 자체 제공 불용어는 제공됨
+        -   list: stopword 리스트
+    -   max_df: 특정 횟수 이상나오는 것은 무시하도록 설정(무시할 횟수/비율 지정)
+        -   int(횟수), float(비율)
+    -   min_df: 특정 횟수 이하로 나오는 것은 무시하도록 설정(무시할 횟수/비율 지정)
+    -   max_features: 최대 token 수
+        -   빈도수가 높은 순서대로 정렬 후 지정한 max_features 개수만큼만 사용한다.
+    -   ngram_range: n_gram 범위 지정
+        -   n_gram:
+        -   튜플 (범위 최소값, 범위 최대값)
+        -   (1, 2) : 토큰화된 단어를 1개씩 그리고 순서대로 2개씩 묶어서 Feature를 추출
+    -   tokenizer: 토큰화 처리 함수
+-   **메소드/ 속성**
+    -   fit(X)
+        -   학습: 입력된 문서들을 바탕으로 token화에서 사용할 어휘사전(vocab)을 만든다.
+        -   매개변수: raw document - 문서를 원소로 가지는 1차원 배열형태(list, ndarray)
+        -   **Train(훈련) 데이터셋 으로 학습한다. Test 데이터셋은 Train 셋으로 학습한 CountVectorizer를 이용해 변환만 한다.**
+    -   transform(X)
+        -   DTM 변환
+    -   fit_transform(X)
+        -   학습/변환 한번에 처리
+    -   vocabulary\_: 어휘 사전
+
+> #### n-gram
+>
+> -   N 개의 단어(token)을 묶어서 하나의 토큰으로 처리하는 방식을 n-gram이라고 한다. (n은 몇개 토큰을 하나의 단위로 묶을지 개수)
+>     -   uni-gram (n=1), bi-gram (n=2), tri-gram (n=3), 4개부터는 n-gram으로 표기(4-gram, 5-gram, ..)
+>     -   Embedding이나 언어모델을 만들때 적용하는 기법이다.
+> -   BoW에 n-gram을 적용하면 n개의 단어를 묶어서 하나의 tokne으로 처리한다.
+> -   언어모델에 n-gram을 적용하면 이전/이후 n 개의 단어를 이용해 다음 단어를 유추한다.
+> -   n-gram의 문제
+>     -   n이 너무 크면 희소성(출현 빈도가 낮아진다)의 문제가 발생한다.
+>         -   `나는 어제 밥을 먹으러 식당에 가려다가 마음을 바꾸었다.` 이런 token이 전체 corpus에 얼마나 있을까?
+>     -   n이 너무 작으면 단어간의 관계성이 표현이 안되는 문제가 발생한다.
+
+
+<InteractiveEditor 
+  referenceCode={"!uv pip install scikit-learn"}
+  expectedOutput={"\u001b[2mResolved \u001b[1m6 packages\u001b[0m \u001b[2min 374ms\u001b[0m\u001b[0m\n\u001b[36m\u001b[1mDownloading\u001b[0m\u001b[39m scipy \u001b[2m(34.9MiB)\u001b[0m\n\u001b[36m\u001b[1mDownloading\u001b[0m\u001b[39m scikit-learn \u001b[2m(7.8MiB)\u001b[0m\n \u001b[36m\u001b[1mDownloaded\u001b[0m\u001b[39m scikit-learn\n \u001b[36m\u001b[1mDownloaded\u001b[0m\u001b[39m scipy\n\u001b[2mPrepared \u001b[1m3 packages\u001b[0m \u001b[2min 3.12s\u001b[0m\u001b[0m\n\u001b[2mInstalled \u001b[1m5 packages\u001b[0m \u001b[2min 2.21s\u001b[0m\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mjoblib\u001b[0m\u001b[2m==1.5.3\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mnarwhals\u001b[0m\u001b[2m==2.22.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mscikit-learn\u001b[0m\u001b[2m==1.9.0\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mscipy\u001b[0m\u001b[2m==1.17.1\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mthreadpoolctl\u001b[0m\u001b[2m==3.6.0\u001b[0m\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"text = [\"나는 야구를 좋아합니다. 나는 축구를 좋아하지 않습니다.\", \n        \"친구는 야구와 축구를 좋아합니다. 야구보다 축구를 더 좋아합니다.\", \n        \"나는 축구를 더 좋아합니다. 영국 축구 리그보다 이탈리아 축구 리그를 더 좋아합니다.\", \n        \"나는 농구를 좋아하지 않습니다. 배구도 좋아하지 않습니다.\", \n        \"나는 액션영화를 좋아합니다.\", \n        \"어제 비빕밥을 먹었습니다.\"]\n\nprint(\"문서개수:\", len(text))\nstop_words = list('은는이가을를도.,')\nstop_words"}
+  expectedOutput={"문서개수: 6\n['은', '는', '이', '가', '을', '를', '도', '.', ',']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"from kiwipiepy import Kiwi\na = Kiwi()\n\n[token.lemma for token in a.tokenize(text[0]) if token.form not in stop_words]"}
+  expectedOutput={"['나', '야구', '좋아하다', 'ᆸ니다', '나', '축구', '좋아하다', '지', '않다', '습니다']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 전처리 및 토큰화 -> 형태소기반 토큰화\nfrom kiwipiepy import Kiwi\n\nkiwi = Kiwi()\ndef tokenizer(doc:str) -> list:\n    \"\"\"\n    문서를 받아서 형태소 기반으로 토큰화해서 토큰 목록을 반환\n    \"\"\"\n    tokens = kiwi.tokenize(doc) # list[Token]\n    # 불용어 제외. Token 객체서 원형만 추출\n    tokens = [token.lemma for token in tokens if token.form not in stop_words]\n    return tokens\n\ntokenizer(text[0])"}
+  expectedOutput={"['나', '야구', '좋아하다', 'ᆸ니다', '나', '축구', '좋아하다', '지', '않다', '습니다']"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# CountVectorizer를 이용해서 Text to Vector 작업 실행.\n## 문서의 의미를 표현하는 숫자 Vector로 변환.\n\nfrom sklearn.feature_extraction.text import CountVectorizer # 변환기\n\ncv = CountVectorizer(\n    # 문서(str)을 받아서 토큰화 하는 함수(callerable)설정. 생략 token_pattern에 설정을 따른다. (기본: 공백/구두점)\n    tokenizer = tokenizer, \n    token_pattern=None\n)\n\n# 학습(fit)\ncv.fit(text) # 입력: list[str-문서]. fit()-단어(토큰)들 추출"}
+  expectedOutput={"CountVectorizer(token_pattern=None,\n                tokenizer=<function tokenizer at 0x000002566965F6A0>)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 어휘사전 확인\ncv.vocabulary_"}
+  expectedOutput={"{'나': 1,\n '야구': 14,\n '좋아하다': 21,\n 'ᆸ니다': 0,\n '축구': 23,\n '지': 22,\n '않다': 12,\n '습니다': 11,\n '친구': 24,\n '와': 19,\n '보다': 8,\n '더': 3,\n '영국': 17,\n '리그': 4,\n '이탈리아': 20,\n '농구': 2,\n '배구': 7,\n '액션': 13,\n '영화': 18,\n '어제': 15,\n '비': 9,\n '빕': 10,\n '밥': 6,\n '먹다': 5,\n '었': 16}"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"cv.get_feature_names_out()"}
+  expectedOutput={"array(['ᆸ니다', '나', '농구', '더', '리그', '먹다', '밥', '배구', '보다', '비', '빕',\n       '습니다', '않다', '액션', '야구', '어제', '었', '영국', '영화', '와', '이탈리아',\n       '좋아하다', '지', '축구', '친구'], dtype=object)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 변환\ndtm = cv.transform(text)\ndtm\n\narr = dtm.toarray()\nprint(arr.shape) # (6: 문서, 25: 단어)\narr"}
+  expectedOutput={"(6, 25)\narray([[1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 2,\n        1, 1, 0],\n       [2, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 2,\n        0, 2, 1],\n       [2, 1, 0, 2, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 2,\n        0, 3, 0],\n       [0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 2,\n        2, 0, 0],\n       [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1,\n        0, 0, 0],\n       [0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0,\n        0, 0, 0]])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"!uv pip install pandas"}
+  expectedOutput={"\u001b[2mResolved \u001b[1m5 packages\u001b[0m \u001b[2min 223ms\u001b[0m\u001b[0m\n\u001b[36m\u001b[1mDownloading\u001b[0m\u001b[39m pandas \u001b[2m(9.3MiB)\u001b[0m\n \u001b[36m\u001b[1mDownloaded\u001b[0m\u001b[39m pandas\n\u001b[2mPrepared \u001b[1m1 package\u001b[0m \u001b[2min 2.39s\u001b[0m\u001b[0m\n\u001b[2mInstalled \u001b[1m2 packages\u001b[0m \u001b[2min 1.19s\u001b[0m\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mpandas\u001b[0m\u001b[2m==3.0.3\u001b[0m\n \u001b[32m+\u001b[39m \u001b[1mtzdata\u001b[0m\u001b[2m==2026.2\u001b[0m\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# DataFreme으로 확인\nimport pandas as pd\ndtm_df = pd.DataFrame(\n    arr,\n    columns=cv.get_feature_names_out(),\n    index=[f\"{i+1}번 문서\" for i in range(arr.shape[0])]\n)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"pd.options.display.max_columns = None"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"dtm_df"}
+  expectedOutput={"       ᆸ니다  나  농구  더  리그  먹다  밥  배구  보다  비  빕  습니다  않다  액션  야구  어제  었  영국  영화  \\\n1번 문서    1  2   0  0   0   0  0   0   0  0  0    1   1   0   1   0  0   0   0   \n2번 문서    2  0   0  1   0   0  0   0   1  0  0    0   0   0   2   0  0   0   0   \n3번 문서    2  1   0  2   2   0  0   0   1  0  0    0   0   0   0   0  0   1   0   \n4번 문서    0  1   1  0   0   0  0   1   0  0  0    2   2   0   0   0  0   0   0   \n5번 문서    1  1   0  0   0   0  0   0   0  0  0    0   0   1   0   0  0   0   1   \n6번 문서    0  0   0  0   0   1  1   0   0  1  1    1   0   0   0   1  1   0   0   \n\n       와  이탈리아  좋아하다  지  축구  친구  \n1번 문서  0     0     2  1   1   0  \n2번 문서  1     0     2  0   2   1  \n3번 문서  0     1     2  0   3   0  \n4번 문서  0     0     2  2   0   0  \n5번 문서  0     0     1  0   0   0  \n6번 문서  0     0     0  0   0   0  "}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"tdm_df = dtm_df.T\ntdm_df"}
+  expectedOutput={"      1번 문서  2번 문서  3번 문서  4번 문서  5번 문서  6번 문서\nᆸ니다       1      2      2      0      1      0\n나         2      0      1      1      1      0\n농구        0      0      0      1      0      0\n더         0      1      2      0      0      0\n리그        0      0      2      0      0      0\n먹다        0      0      0      0      0      1\n밥         0      0      0      0      0      1\n배구        0      0      0      1      0      0\n보다        0      1      1      0      0      0\n비         0      0      0      0      0      1\n빕         0      0      0      0      0      1\n습니다       1      0      0      2      0      1\n않다        1      0      0      2      0      0\n액션        0      0      0      0      1      0\n야구        1      2      0      0      0      0\n어제        0      0      0      0      0      1\n었         0      0      0      0      0      1\n영국        0      0      1      0      0      0\n영화        0      0      0      0      1      0\n와         0      1      0      0      0      0\n이탈리아      0      0      1      0      0      0\n좋아하다      2      2      2      2      1      0\n지         1      0      0      2      0      0\n축구        1      2      3      0      0      0\n친구        0      1      0      0      0      0"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# N-Gram\ncv2 = CountVectorizer(\n    tokenizer=tokenizer,\n    token_pattern=None,\n    ngram_range=(1,3)\n)\ndtm = cv2.fit_transform(text)\ndtm.shape"}
+  expectedOutput={"(6, 103)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"text[0]"}
+  expectedOutput={"'나는 야구를 좋아합니다. 나는 축구를 좋아하지 않습니다.'"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"cv2.get_feature_names_out()"}
+  expectedOutput={"array(['ᆸ니다', 'ᆸ니다 나', 'ᆸ니다 나 축구', 'ᆸ니다 야구', 'ᆸ니다 야구 보다', 'ᆸ니다 영국',\n       'ᆸ니다 영국 축구', '나', '나 농구', '나 농구 좋아하다', '나 액션', '나 액션 영화', '나 야구',\n       '나 야구 좋아하다', '나 축구', '나 축구 더', '나 축구 좋아하다', '농구', '농구 좋아하다',\n       '농구 좋아하다 지', '더', '더 좋아하다', '더 좋아하다 ᆸ니다', '리그', '리그 더',\n       '리그 더 좋아하다', '리그 보다', '리그 보다 이탈리아', '먹다', '먹다 었', '먹다 었 습니다', '밥',\n       '밥 먹다', '밥 먹다 었', '배구', '배구 좋아하다', '배구 좋아하다 지', '보다', '보다 이탈리아',\n       '보다 이탈리아 축구', '보다 축구', '보다 축구 더', '비', '비 빕', '비 빕 밥', '빕', '빕 밥',\n       '빕 밥 먹다', '습니다', '습니다 배구', '습니다 배구 좋아하다', '않다', '않다 습니다',\n       '않다 습니다 배구', '액션', '액션 영화', '액션 영화 좋아하다', '야구', '야구 보다',\n       '야구 보다 축구', '야구 와', '야구 와 축구', '야구 좋아하다', '야구 좋아하다 ᆸ니다', '어제',\n       '어제 비', '어제 비 빕', '었', '었 습니다', '영국', '영국 축구', '영국 축구 리그', '영화',\n       '영화 좋아하다', '영화 좋아하다 ᆸ니다', '와', '와 축구', '와 축구 좋아하다', '이탈리아',\n       '이탈리아 축구', '이탈리아 축구 리그', '좋아하다', '좋아하다 ᆸ니다', '좋아하다 ᆸ니다 나',\n       '좋아하다 ᆸ니다 야구', '좋아하다 ᆸ니다 영국', '좋아하다 지', '좋아하다 지 않다', '지', '지 않다',\n       '지 않다 습니다', '축구', '축구 더', '축구 더 좋아하다', '축구 리그', '축구 리그 더',\n       '축구 리그 보다', '축구 좋아하다', '축구 좋아하다 ᆸ니다', '축구 좋아하다 지', '친구', '친구 야구',\n       '친구 야구 와'], dtype=object)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"dtm.toarray()[0]"}
+  expectedOutput={"array([1, 1, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0,\n       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,\n       0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0,\n       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 0, 0, 1, 1,\n       1, 1, 1, 1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"tdm = dtm.T.toarray()\ntdm"}
+  expectedOutput={"array([[1, 2, 2, 0, 1, 0],\n       [1, 0, 0, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [2, 0, 1, 1, 1, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 0, 0, 0, 1, 0],\n       [1, 0, 0, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [1, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 1, 2, 0, 0, 0],\n       [0, 1, 2, 0, 0, 0],\n       [0, 1, 2, 0, 0, 0],\n       [0, 0, 2, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 1, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [1, 0, 0, 2, 0, 1],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [0, 0, 0, 1, 0, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 0, 0, 0, 1, 0],\n       [1, 2, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 0, 0, 0, 1],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 0, 0, 0, 1, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [2, 2, 2, 2, 1, 0],\n       [1, 2, 2, 0, 1, 0],\n       [1, 0, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 0, 0, 2, 0, 0],\n       [1, 2, 3, 0, 0, 0],\n       [0, 1, 1, 0, 0, 0],\n       [0, 1, 1, 0, 0, 0],\n       [0, 0, 2, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [0, 0, 1, 0, 0, 0],\n       [1, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [1, 0, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0],\n       [0, 1, 0, 0, 0, 0]])"}
+  whyMessage=""
+/>
+
+### TF-IDF (Term Frequency - Inverse Document Frequency)
+
+-   개별 문서에 많이 나오는 단어가 높은 값을 가지도록 하되 동시에 여러 문서에 자주 나오는 단어에는 페널티를 주는 방식
+-   어떤 문서에 특정 단어가 많이 나오면 그 단어는 해당 문서를 설명하는 중요한 단어일 수 있다. 그러나 그 단어가 다른 문서에도 많이 나온다면 언어 특성이나 주제상 많이 사용되는 단어 일 수 있다.
+-   각 문서의 길이가 길고 문서개수가 많은 경우 Count 방식 보다 TF-IDF 방식이 더 좋은 예측 성능을 내는 경우가 많다.
+
+#### 구현방법
+
+-   TF (Term Frequency) 정의: 해당 단어가 **해당 문서에** 몇번 나오는지를 나타내는 지표
+-   DF (Document Frequency) 정의: 해당 단어가 **몇개의 문서에** 나오는지를 나타내는 지표
+-   IDF (Inverse Document Frequency) 정의: DF에 역수
+    - $$
+        \cfrac&#123;\text&#123;전체 문서수&#125;&#125;&#123;\text&#123;해당 단어가 나오는 문서수&#125;&#125;
+      $$
+
+-   TF-IDF 정의:
+    - $$
+        TF * \left(\log \cfrac&#123;\text&#123;전체 문서수&#125;&#125;&#123;\text&#123;해당 단어가 나오는 문서수&#125;&#125; \right)
+      $$
+    -   log는 전체 문서의 수가 많으면 값의 단위가 너무 커지므로 log를 취한다.
+    -   scikit-learn의 경우 분모가 0이 되는 것을 방지하기 위해 **분모에 1을 더하고** $\log(0)$도 계산이 안되므로 **분자에도 1을 더했으며** 그 계산 결과에 **1을 더하여 계산**함.
+        -   $TF * \left(\log \cfrac&#123;\text&#123;전체 문서수 + 1&#125;&#125;&#123;\text&#123;해당 단어가 나오는 문서수 + 1&#125;&#125; + 1\right)$
+
+#### scikit-learn TfidfVectorizer 이용
+
+-   TF-IDF 기반 텍스트 벡터화 전처리 클래스
+
+#### 주요 생성자 매개변수
+
+-   stop_word :stopword 지정
+    -   str: "english" - 영문 불용어는 제공됨
+    -   list: stopword 리스트
+-   max_df: 특정 횟수 이상나오는 것은 무시하도록 설정(무시할 횟수/비율 지정)
+    -   int(횟수), float(비율)
+-   min_df: 특정 횟수 이하로 나오는 것은 무시하도록 설정(무시할 횟수/비율 지정)
+-   max_features: 최대 token 수
+    -   빈도수가 높은 순서대로 정렬 후 지정한 max_features 개수만큼만 사용한다.
+-   ngram_range: n_gram 범위 지정
+    -   n_gram:
+    -   튜플 (범위 최소값, 범위 최대값)
+    -   (1, 2) : 토큰화된 단어를 1개씩 그리고 순서대로 2개씩 묶어서 Feature를 추출
+-   tokenizer: 토큰화 처리 함수
+
+#### 메소드/Attribute
+
+-   fit(X)
+    -   학습: 입력된 문서들을 바탕으로 token화에서 사용할 어휘사전(vocab)을 만든다.
+    -   매개변수: 문서를 원소로 가진 1차원 배열형태(list, ndarray)
+-   transform(X)
+    -   TF-IDF 변환
+-   fit_transform(X)
+    -   학습/변환 한번에 처리
+-   vocabulary\_: 어휘 사전
+
+
+<InteractiveEditor 
+  referenceCode={"from sklearn.feature_extraction.text import TfidfVectorizer\n\ntfidf = TfidfVectorizer(\n    tokenizer=tokenizer,\n)\ntfidf.fit(text)\n"}
+  expectedOutput={"c:\\Document\\SKN31\\SKN31\\08_NLP_\\.venv\\Lib\\site-packages\\sklearn\\feature_extraction\\text.py:527: UserWarning: The parameter 'token_pattern' will not be used since 'tokenizer' is not None'\n  \"The parameter 'token_pattern' will not be used\"\nTfidfVectorizer(tokenizer=<function tokenizer at 0x000002566965F6A0>)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"tfidf.vocabulary_"}
+  expectedOutput={"{'나': 1,\n '야구': 14,\n '좋아하다': 21,\n 'ᆸ니다': 0,\n '축구': 23,\n '지': 22,\n '않다': 12,\n '습니다': 11,\n '친구': 24,\n '와': 19,\n '보다': 8,\n '더': 3,\n '영국': 17,\n '리그': 4,\n '이탈리아': 20,\n '농구': 2,\n '배구': 7,\n '액션': 13,\n '영화': 18,\n '어제': 15,\n '비': 9,\n '빕': 10,\n '밥': 6,\n '먹다': 5,\n '었': 16}"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"tfidf.get_feature_names_out()"}
+  expectedOutput={"array(['ᆸ니다', '나', '농구', '더', '리그', '먹다', '밥', '배구', '보다', '비', '빕',\n       '습니다', '않다', '액션', '야구', '어제', '었', '영국', '영화', '와', '이탈리아',\n       '좋아하다', '지', '축구', '친구'], dtype=object)"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 변환\nf_vector = tfidf.transform(text)\nf_vector.toarray()"}
+  expectedOutput={"array([[0.24664467, 0.49328934, 0.        , 0.        , 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.        , 0.2878256 , 0.34091705, 0.        , 0.34091705,\n        0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.        , 0.4259948 , 0.34091705, 0.2878256 , 0.        ],\n       [0.36775636, 0.        , 0.        , 0.25415999, 0.        ,\n        0.        , 0.        , 0.        , 0.25415999, 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.50831998,\n        0.        , 0.        , 0.        , 0.        , 0.3099458 ,\n        0.        , 0.31758703, 0.        , 0.42915865, 0.3099458 ],\n       [0.2922292 , 0.1461146 , 0.        , 0.40392487, 0.49258271,\n        0.        , 0.        , 0.        , 0.20196243, 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.        , 0.        , 0.24629136, 0.        , 0.        ,\n        0.24629136, 0.25236329, 0.        , 0.51153169, 0.        ],\n       [0.        , 0.1813778 , 0.30573114, 0.        , 0.        ,\n        0.        , 0.        , 0.30573114, 0.        , 0.        ,\n        0.        , 0.42332293, 0.50140782, 0.        , 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.        , 0.31326847, 0.50140782, 0.        , 0.        ],\n       [0.34445319, 0.34445319, 0.        , 0.        , 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.        , 0.        , 0.        , 0.58061168, 0.        ,\n        0.        , 0.        , 0.        , 0.58061168, 0.        ,\n        0.        , 0.29746288, 0.        , 0.        , 0.        ],\n       [0.        , 0.        , 0.        , 0.        , 0.        ,\n        0.39285843, 0.39285843, 0.        , 0.        , 0.39285843,\n        0.39285843, 0.27198077, 0.        , 0.        , 0.        ,\n        0.39285843, 0.39285843, 0.        , 0.        , 0.        ,\n        0.        , 0.        , 0.        , 0.        , 0.        ]])"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"f_vector_df = pd.DataFrame(\n    f_vector.toarray(),\n    columns=tfidf.get_feature_names_out(),\n    index=[f\"{i+1}번 문서\" for i in range(f_vector.shape[0])]\n)\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"f_vector_df"}
+  expectedOutput={"            ᆸ니다         나        농구         더        리그        먹다         밥  \\\n1번 문서  0.246645  0.493289  0.000000  0.000000  0.000000  0.000000  0.000000   \n2번 문서  0.367756  0.000000  0.000000  0.254160  0.000000  0.000000  0.000000   \n3번 문서  0.292229  0.146115  0.000000  0.403925  0.492583  0.000000  0.000000   \n4번 문서  0.000000  0.181378  0.305731  0.000000  0.000000  0.000000  0.000000   \n5번 문서  0.344453  0.344453  0.000000  0.000000  0.000000  0.000000  0.000000   \n6번 문서  0.000000  0.000000  0.000000  0.000000  0.000000  0.392858  0.392858   \n\n             배구        보다         비         빕       습니다        않다        액션  \\\n1번 문서  0.000000  0.000000  0.000000  0.000000  0.287826  0.340917  0.000000   \n2번 문서  0.000000  0.254160  0.000000  0.000000  0.000000  0.000000  0.000000   \n3번 문서  0.000000  0.201962  0.000000  0.000000  0.000000  0.000000  0.000000   \n4번 문서  0.305731  0.000000  0.000000  0.000000  0.423323  0.501408  0.000000   \n5번 문서  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000  0.580612   \n6번 문서  0.000000  0.000000  0.392858  0.392858  0.271981  0.000000  0.000000   \n\n             야구        어제         었        영국        영화         와      이탈리아  \\\n1번 문서  0.340917  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000   \n2번 문서  0.508320  0.000000  0.000000  0.000000  0.000000  0.309946  0.000000   \n3번 문서  0.000000  0.000000  0.000000  0.246291  0.000000  0.000000  0.246291   \n4번 문서  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000  0.000000   \n5번 문서  0.000000  0.000000  0.000000  0.000000  0.580612  0.000000  0.000000   \n6번 문서  0.000000  0.392858  0.392858  0.000000  0.000000  0.000000  0.000000   \n\n           좋아하다         지        축구        친구  \n1번 문서  0.425995  0.340917  0.287826  0.000000  \n2번 문서  0.317587  0.000000  0.429159  0.309946  \n3번 문서  0.252363  0.000000  0.511532  0.000000  \n4번 문서  0.313268  0.501408  0.000000  0.000000  \n5번 문서  0.297463  0.000000  0.000000  0.000000  \n6번 문서  0.000000  0.000000  0.000000  0.000000  "}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"dtm_df"}
+  expectedOutput={"       ᆸ니다  나  농구  더  리그  먹다  밥  배구  보다  비  빕  습니다  않다  액션  야구  어제  었  영국  영화  \\\n1번 문서    1  2   0  0   0   0  0   0   0  0  0    1   1   0   1   0  0   0   0   \n2번 문서    2  0   0  1   0   0  0   0   1  0  0    0   0   0   2   0  0   0   0   \n3번 문서    2  1   0  2   2   0  0   0   1  0  0    0   0   0   0   0  0   1   0   \n4번 문서    0  1   1  0   0   0  0   1   0  0  0    2   2   0   0   0  0   0   0   \n5번 문서    1  1   0  0   0   0  0   0   0  0  0    0   0   1   0   0  0   0   1   \n6번 문서    0  0   0  0   0   1  1   0   0  1  1    1   0   0   0   1  1   0   0   \n\n       와  이탈리아  좋아하다  지  축구  친구  \n1번 문서  0     0     2  1   1   0  \n2번 문서  1     0     2  0   2   1  \n3번 문서  0     1     2  0   3   0  \n4번 문서  0     0     2  2   0   0  \n5번 문서  0     0     1  0   0   0  \n6번 문서  0     0     0  0   0   0  "}
+  whyMessage=""
+/>
+
+<SummaryBox 
+  title="텍스트 벡터화(Text Vectorization) 핵심 요약"
+  points={[
+    "텍스트 벡터화는 컴퓨터가 텍스트를 이해할 수 있도록 단어나 문장을 수치(Vector) 데이터로 변환하는 과정입니다.",
+    "Bag of Words (BoW) 방식은 단어의 출현 빈도(Count)에 집중하여 텍스트를 벡터로 표현합니다. 순서는 고려하지 않습니다.",
+    "DTM/TDM (Document-Term Matrix)은 문서를 행/열로, 단어를 열/행으로 구성하여 등장 횟수를 기록한 행렬입니다.",
+    "TF-IDF는 단순히 자주 등장하는 단어뿐만 아니라, 특정 문서에만 집중적으로 등장하는 단어에 높은 가중치를 부여하여 핵심어 추출에 효과적인 기법입니다."
+  ]}
+/>
+
+## 📖 핵심 용어 사전
+
+<Glossary 
+  terms={[
+    { term: "Text Vectorization (텍스트 벡터화)", definition: "자연어(텍스트) 데이터를 컴퓨터가 연산할 수 있는 수치(숫자 벡터)로 변환하는 기술." },
+    { term: "Bag of Words (BoW)", definition: "문맥이나 단어의 순서를 무시하고, 단순히 어떤 단어가 몇 번 등장했는지 그 빈도수에만 집중하는 벡터화 방식." },
+    { term: "DTM (Document-Term Matrix)", definition: "행을 문서, 열을 단어로 구성하여 단어의 출현 빈도를 행렬 형태로 나타낸 것." },
+    { term: "TF-IDF (Term Frequency - Inverse Document Frequency)", definition: "개별 문서에 자주 나오면 가중치를 높이고(TF), 전체 문서에 공통으로 자주 등장하는 단어(예: 조사, 관사)는 가중치를 낮추는(IDF) 기법." },
+    { term: "n-gram", definition: "N개의 연속된 단어를 묶어서 하나의 토큰으로 취급하는 방식으로, 단어 간의 부분적인 문맥(순서)을 보존하기 위해 사용됩니다." }
+  ]}
+/>
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "텍스트 벡터화 기법 중, 단어의 등장 순서를 고려하지 않고 단순히 단어의 출현 빈도(Count)만으로 텍스트를 수치화하는 방식은?",
+      options: ["Word2Vec", "Bag of Words (BoW)", "BERT", "GPT"],
+      correctAnswer: "Bag of Words (BoW)",
+      explanation: "Bag of Words(BoW)는 마치 가방 안에 단어들을 넣고 섞는 것처럼 순서를 무시하고 출현 횟수만 세는 기초적인 벡터화 기법입니다."
+    },
+    {
+      question: "TF-IDF 방식에서 전체 문서(Document) 전반에 걸쳐 너무 자주 등장하는 단어(예: '는', '이', '가')에 페널티를 주어 가중치를 낮추는 지표는?",
+      options: ["TF (Term Frequency)", "DF (Document Frequency)", "IDF (Inverse Document Frequency)", "n-gram"],
+      correctAnswer: "IDF (Inverse Document Frequency)",
+      explanation: "IDF(역문서 빈도)는 단어가 등장한 문서 수(DF)의 역수를 취해, 너무 흔한 단어의 중요도를 낮추는 역할을 합니다."
+    },
+    {
+      question: "scikit-learn의 CountVectorizer나 TfidfVectorizer를 사용할 때, 테스트 데이터(Test Set)에 대해서는 fit()을 호출하지 않고 어떤 메서드만 호출해야 합니까?",
+      options: ["fit_transform()", "transform()", "fit()", "predict()"],
+      correctAnswer: "transform()",
+      explanation: "테스트 데이터는 모델 훈련 시 구축된 어휘 사전(Vocabulary)을 기준으로 벡터화해야 하므로 transform() 메서드만 사용해야 합니다."
+    }
+  ]}
+/>

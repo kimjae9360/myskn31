@@ -1,0 +1,1 @@
+export default function Page() { return <div style={{padding: '2rem'}}><h1>LLM이란? (준비 중인 학습)</h1></div>; }

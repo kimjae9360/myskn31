@@ -1,0 +1,70 @@
+---
+title: "Python Basics (Web IDE 테스트)"
+---
+
+# 🐍 Python 기초와 Web IDE 시스템 (Split View)
+
+이번 장에서는 브라우저 상에서 직접 파이썬을 실행해 보는 **실습(Sandbox) 환경**을 테스트합니다. 
+화면 좌측의 설명을 읽고, 우측의 에디터에서 코드를 실행해 보세요!
+
+---
+
+<div style={{ display: 'flex', flexWrap: 'wrap', gap: '2rem', marginTop: '2rem', alignItems: 'flex-start' }}>
+  
+  <div style={{ flex: '1 1 400px', minWidth: 0 }}>
+    ## 🎯 미션 1: 세상에 인사하기
+
+    파이썬의 가장 기본이 되는 함수는 `print()` 입니다. 
+    이 함수는 괄호 안의 내용을 화면(터미널)에 출력해 줍니다.
+
+    **[미션 가이드]**
+    1. 우측 코드 에디터에 `print("Hello, Python!")` 이라고 적혀 있습니다.
+    2. 파란색 **[▶ 실행하기]** 버튼을 눌러보세요.
+    3. 터미널 출력결과에 `Hello, Python!`이 나타나는지 확인합니다.
+    4. "Hello, Python!" 대신 본인의 이름을 넣어 다시 실행해 보세요.
+
+    > [!TIP]
+    > 막히는 부분이 있다면 우측 상단의 **[💡 힌트]** 버튼을 눌러 정답 코드를 확인해 보세요.
+    
+    <br/>
+
+    ### 🧩 변수(Variable)란?
+    변수는 데이터를 담아두는 상자와 같습니다.
+    ```python
+    name = "AI Student"
+    print(name)
+    ```
+    위 코드를 에디터에 복사해서 실행해 보면, 상자 안의 내용물이 출력되는 것을 볼 수 있습니다.
+  </div>
+
+  <div style={{ flex: '1 1 400px', position: 'sticky', top: '2rem' }}>
+    <PythonPlayground 
+      missionTitle="파이썬 실습: Hello World"
+      missionDescription="가장 기본이 되는 첫 파이썬 코드를 실행해 보세요."
+      initialCode="print('Hello, Python!')" 
+      solutionCode="print('Hello, 내 이름!')"
+      explanation="축하합니다!🎉\nprint() 함수는 괄호 안의 데이터를 터미널에 텍스트 형태로 출력해주는 파이썬의 가장 기본적인 내장 함수입니다.\n이 실습 환경은 백엔드 서버 없이 여러분의 웹 브라우저 안에서 파이썬 엔진(Pyodide)이 실시간으로 동작하는 진짜 개발 환경입니다."
+    />
+  </div>
+
+</div>
+
+<hr />
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "화면에 글자를 출력하기 위해 사용하는 파이썬의 내장 함수는 무엇인가요?",
+      options: [
+        "display()",
+        "print()",
+        "echo()",
+        "write()"
+      ],
+      correctAnswer: "print()",
+      explanation: "파이썬에서는 print() 함수를 사용하여 텍스트나 변수의 값을 터미널에 출력합니다."
+    }
+  ]}
+/>

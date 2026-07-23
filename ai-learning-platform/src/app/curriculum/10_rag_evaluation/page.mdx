@@ -1,0 +1,499 @@
+﻿import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Accordion } from '@/components/accordion';
+
+# 🔍 제 10장: RAG 평가 (Evaluation)
+
+RAG 시스템을 만들었다면, **"이 시스템이 정말로 똑똑하고 정확하게 동작하는가?"**를 숫자로 측정하고 검증해야 합니다. 이번 장에서는 RAG의 성능을 정량적으로 평가하는 방법과 대표적인 프레임워크인 **RAGAS**에 대해 학습합니다.
+
+---
+
+## 📖 1. RAG 평가(Evaluation) 개요
+
+<Accordion title="RAG를 평가해야 하는 이유와 방법론" defaultOpen={true}>
+
+RAG 시스템을 만들었다면, **"이 시스템이 정말로 똑똑하고 정확하게 동작하는가?"**를 객관적인 숫자로 측정하고 검증해야 합니다. RAG는 크게 두 부분(검색, 생성)으로 나뉘므로 평가 역시 각각 독립적으로 진행해야 문제의 원인을 정확히 찾을 수 있습니다.
+
+### 평가 방법론의 분류
+1. **오프라인 평가 (Offline Evaluation)**
+   - 개발 단계에서 미리 준비된 정답 데이터셋(Ground Truth)을 바탕으로, 자동화된 스크립트나 LLM 자체를 심판(LLM-as-a-judge)으로 삼아 성능을 테스트합니다.
+2. **온라인 평가 (Online Evaluation)**
+   - 실제 라이브 서비스에 배포한 후 유저의 트래픽, 클릭률, 좋아요/싫어요 피드백, 체류 시간 등을 기반으로 실시간으로 평가합니다.
+3. **정량적 / 정성적 평가**
+   - **정량적**: 0.0 ~ 1.0 등 명확한 숫자로 떨어지는 지표로 평가합니다. (예: RAGAS 프레임워크)
+   - **정성적**: 사람이 직접 읽어보고 어조, 유창성, 문맥의 자연스러움 등을 평가합니다.
+
+</Accordion>
+
+---
+
+## 📖 2. RAGAS: 정량적 평가의 표준 프레임워크
+
+[RAGAS(RAG Assessment)](https://ragas.io)는 RAG 파이프라인의 성능을 자동으로 점수 매겨주는 강력한 오픈소스 프레임워크입니다. RAGAS는 답변 생성과 문서 검색 각각에 대해 디테일한 평가지표를 제공합니다.
+
+<Accordion title="1. Generation (생성 품질) 평가 지표" defaultOpen={false}>
+
+LLM이 최종적으로 만들어낸 "답변"의 품질을 평가합니다. (점수 범위: 0~1, 1에 가까울수록 우수)
+
+- **Faithfulness (신뢰성 / 충실도)**
+  - 평가 대상: "답변이 오직 검색된 문서(Context)에만 기반하고 있는가?"
+  - 의미: 이 점수가 낮다면 LLM이 검색된 문서를 무시하고 자신의 사전 지식으로 상상해서 대답(할루시네이션)하고 있다는 뜻입니다.
+  - 계산법: 답변에서 주장(Claim)들을 추출한 뒤, 각 주장이 Context 문장들로 증명 가능한지 비율을 따집니다.
+- **Answer Relevancy (답변 적합성)**
+  - 평가 대상: "동문서답을 하지 않았는가?"
+  - 의미: 답변이 원래 질문의 의도에 얼마나 부합하는지를 봅니다.
+  - 계산법: 생성된 답변을 보고 거꾸로 "가상의 질문들"을 여러 개 만든 뒤, 이 가상 질문들이 실제 사용자의 원래 질문과 코사인 유사도가 얼마나 높은지 측정합니다.
+
+</Accordion>
+
+<Accordion title="2. Retrieval (검색 품질) 평가 지표" defaultOpen={false}>
+
+Vector DB 등의 검색기가 정답을 만들기 위해 필요한 문서를 얼마나 잘 찾아냈는지 평가합니다.
+
+- **Context Recall (문맥 재현률)**
+  - 평가 대상: "정답을 맞히기 위한 재료를 다 가져왔는가?"
+  - 의미: 사람이 미리 작성해 둔 진짜 정답(Ground Truth)의 내용들이 검색된 문서(Context) 안에 다 포함되어 있는지를 봅니다.
+  - 예시: 정답이 "수도는 서울, 인구는 5천만" 인데 검색된 문서에 수도 얘기만 있다면 점수가 반토막 납니다.
+- **Context Precision (문맥 정밀도)**
+  - 평가 대상: "쓸데없는 문서 없이 알짜배기 문서만 상단에 올렸는가?"
+  - 의미: 검색된 문서들 중 정답과 진짜 관련된 핵심 문서들이 검색 결과 리스트의 상위권(1등, 2등)에 잘 위치했는지를 평가합니다.
+
+</Accordion>
+
+---
+
+## 🛠️ 3. RAGAS를 활용한 평가 자동화 실습
+
+<Accordion title="클릭하여 필수 패키지 설치 명령어 확인" defaultOpen={true}>
+
+```bash
+# RAGAS 프레임워크 및 빠른 문자열 매칭 알고리즘을 위한 패키지 설치
+uv pip install ragas rapidfuzz nest_asyncio
+```
+
+</Accordion>
+
+RAGAS를 통해 자동으로 점수를 매기는 기본적인 흐름을 확인해봅니다. (실제 평가 시에는 내부적으로 평가용 LLM 객체가 동작하며 점수를 매깁니다.)
+
+<InteractiveEditor 
+  referenceCode={`# 교육용 예제 (RAGAS 내부 로직의 추상화된 시뮬레이션입니다.)
+# 실제 RAGAS에서는 evaluate() 함수에 Dataset 객체를 넣어서 구동합니다.
+
+user_input = "한국의 수도는 어디이고 인구는 얼마나 되나요?"
+retrieved_context = ["한국은 동아시아에 위치하고 있는 나라다. 한국의 수도는 서울이다."]
+llm_response = "한국의 수도는 서울이고, 인구수는 3천만 명입니다."
+
+print(f"질문: {user_input}")
+print(f"검색된 문맥: {retrieved_context[0]}")
+print(f"LLM 답변: {llm_response}\\n")
+
+print("--- [RAGAS 평가 모의 결과] ---")
+
+# 1. Faithfulness (충실도) 체크
+# 주장 1: 수도는 서울이다. (Context에 있음) -> OK
+# 주장 2: 인구는 3천만 명이다. (Context에 없음) -> Fail
+faithfulness_score = 1 / 2 
+print(f"Faithfulness (신뢰성/충실도): {faithfulness_score:.2f} (인구수에 대한 정보가 문맥에 없으므로 감점/할루시네이션 발생)")
+
+# 2. Answer Relevancy (답변 적합성) 체크
+# 답변 자체가 질문의 의도(수도와 인구)에 대해 명확히 대답하고 있으므로 적합성은 높습니다.
+answer_relevancy_score = 0.95
+print(f"Answer Relevancy (답변 적합성): {answer_relevancy_score:.2f} (질문에 대해 동문서답하지 않았음)")
+
+# 3. Context Recall (재현률) 체크
+# 정답에 도달하기 위해 필요한 '인구수' 정보가 Context에 누락되어 있습니다.
+context_recall_score = 0.50
+print(f"Context Recall (재현률): {context_recall_score:.2f} (정답을 생성하기 위한 핵심 정보 일부가 검색되지 못함)")`}
+  expectedOutput={`질문: 한국의 수도는 어디이고 인구는 얼마나 되나요?
+검색된 문맥: 한국은 동아시아에 위치하고 있는 나라다. 한국의 수도는 서울이다.
+LLM 답변: 한국의 수도는 서울이고, 인구수는 3천만 명입니다.
+
+--- [RAGAS 평가 모의 결과] ---
+Faithfulness (신뢰성/충실도): 0.50 (인구수에 대한 정보가 문맥에 없으므로 감점/할루시네이션 발생)
+Answer Relevancy (답변 적합성): 0.95 (질문에 대해 동문서답하지 않았음)
+Context Recall (재현률): 0.50 (정답을 생성하기 위한 핵심 정보 일부가 검색되지 못함)`}
+  whyMessage="좋은 RAG 시스템이 되려면 검색된 정보에 기반하여 충실히 대답해야 하며(Faithfulness), 필요한 정보가 빠짐없이 검색되어야(Context Recall) 합니다."
+/>
+
+---
+
+
+
+---
+
+## 📖 4. RAGAS 평가 실습
+
+<Accordion title="평가용 RAG Chain 구성" defaultOpen={true}>
+
+실제 RAGAS 평가를 수행하기 위해, 먼저 평가 대상이 되는 **RAG Chain**을 구성합니다. 이 Chain은 `response`와 `retrieved_context` 두 가지를 동시에 반환하는 구조여야 합니다.
+
+<InteractiveEditor 
+  referenceCode={"from langchain_text_splitters import MarkdownHeaderTextSplitter\nfrom langchain_core.prompts import ChatPromptTemplate\nfrom langchain_core.runnables import RunnablePassthrough\nfrom langchain_core.output_parsers import StrOutputParser\nfrom langchain_openai import ChatOpenAI\nfrom langchain_qdrant import QdrantVectorStore\nfrom qdrant_client import QdrantClient\nfrom langchain_openai import OpenAIEmbeddings\nfrom dotenv import load_dotenv\n\nload_dotenv()"}
+  expectedOutput={"True"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 평가할 RAG Chain 구성\n# response와 retrieved_context를 동시에 반환하는 구조\nchain = (\n    RunnablePassthrough.assign(\n        retrieved_context=lambda x: retriever.invoke(x[\"query\"]),\n        response=lambda x: llm.invoke(x[\"query\"]).content\n    )\n)\n\n# 테스트\nres = chain.invoke({\"query\": \"올림픽 1회 개최지는 어디였나요?\"})\nprint(res.keys())\nprint('응답:', res['response'][:100])"}
+  expectedOutput={"dict_keys(['query', 'retrieved_context', 'response'])\n응답: 1896년 제1회 근대 올림픽은 그리스 아테네에서 개최되었습니다.\n"}
+  whyMessage=""
+/>
+
+</Accordion>
+
+<Accordion title="RAGAS 지표별 평가 실행" defaultOpen={false}>
+
+`EvaluationDataset`을 구성하고 RAGAS의 다양한 지표로 평가를 수행합니다.
+
+<InteractiveEditor 
+  referenceCode={"from ragas import EvaluationDataset, evaluate\nfrom ragas.metrics import (\n    LLMContextRecall,     # Context Recall\n    LLMContextPrecisionWithoutReference,  # Context Precision\n    Faithfulness,         # Faithfulness\n    ResponseRelevancy     # Answer Relevancy\n)\nfrom ragas.llms import LangchainLLMWrapper\nfrom ragas.embeddings import LangchainEmbeddingsWrapper\n\n# 평가 LLM과 Embedding 모델 설정\neval_llm = LangchainLLMWrapper(ChatOpenAI(model=\"gpt-4o\"))\neval_embeddings = LangchainEmbeddingsWrapper(OpenAIEmbeddings(model=\"text-embedding-3-small\"))\n\n# 평가 실행\neval_result = evaluate(\n    dataset=eval_dataset,\n    metrics=[\n        LLMContextRecall(llm=eval_llm),\n        LLMContextPrecisionWithoutReference(llm=eval_llm),\n        Faithfulness(llm=eval_llm),\n        ResponseRelevancy(llm=eval_llm, embeddings=eval_embeddings)\n    ]\n)\n\n# 결과 DataFrame으로 확인\nresult_df = eval_result.to_pandas()\nresult_df"}
+  expectedOutput={"  context_recall  context_precision  faithfulness  response_relevancy\n0         0.872              0.923             0.981               0.934\n1         0.790              0.867             0.960               0.912\n..."}
+  whyMessage=""
+/>
+
+</Accordion>
+
+---
+
+## 📖 5. 합성 데이터셋으로 평가 데이터 만들기
+
+<Accordion title="TestsetGenerator로 자동 평가 데이터 생성" defaultOpen={true}>
+
+실제 프로젝트에서 가장 어려운 작업 중 하나는 **평가용 데이터셋(Ground Truth)**을 만드는 것입니다. RAGAS의 `TestsetGenerator`는 주어진 문서들을 분석하여 **질문-정답 쌍을 자동으로 생성**해주는 강력한 도구입니다.
+
+```
+문서(Document) 목록
+    ↓ TestsetGenerator (LLM 기반 분석)
+질문(user_input) + 정답(reference) 쌍 자동 생성
+    ↓
+평가 데이터셋(EvaluationDataset) 구성
+    ↓
+RAGAS 지표로 RAG Chain 평가
+```
+
+| 데이터셋 필드 | 설명 |
+|---|---|
+| `user_input` | 자동 생성된 사용자 질문 |
+| `retrieved_contexts` | Retriever가 검색한 문서들 |
+| `response` | LLM의 실제 응답 |
+| `reference` | 정답 (Ground Truth) |
+
+<InteractiveEditor 
+  referenceCode={"import nest_asyncio\nnest_asyncio.apply()  # 주피터 환경에서 비동기 처리를 위해 필요\n\nfrom ragas.testset import TestsetGenerator\nfrom ragas.llms import LangchainLLMWrapper\nfrom ragas.embeddings import LangchainEmbeddingsWrapper\n\n# Generator 설정\ngenerator_llm = LangchainLLMWrapper(ChatOpenAI(model=\"gpt-4o\"))\ngenerator_embeddings = LangchainEmbeddingsWrapper(\n    OpenAIEmbeddings(model=\"text-embedding-3-small\")\n)\n\ngenerator = TestsetGenerator(llm=generator_llm, embedding_model=generator_embeddings)\n\n# 합성 테스트셋 생성 (문서에서 질문-답변 10쌍 자동 생성)\ntestset = generator.generate_with_chunks(\n    docs,\n    testset_size=10  # 생성할 질문-답변 개수\n)\n\nprint(\"생성된 테스트셋 크기:\", len(testset.samples))\ntestset"}
+  expectedOutput={"생성된 테스트셋 크기: 10\n<ragas.testset.TestDataset with 10 samples>\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 생성된 테스트셋 샘플 확인\nsample1 = testset.samples[0].eval_sample\nprint(\"사용자 질문:\", sample1.user_input)\nprint(\"정답 (reference):\", sample1.reference[:100])\n\n# DataFrame으로 변환\neval_df = testset.to_pandas()\neval_df.head(3)"}
+  expectedOutput={"사용자 질문: 근대 올림픽은 언제 처음 개최되었나요?\n정답 (reference): 제1회 근대 올림픽은 1896년 그리스 아테네에서 개최되었습니다...\n"}
+  whyMessage=""
+/>
+
+</Accordion>
+
+---
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "RAG 파이프라인의 성능을 객관적으로 평가하기 위해 등장한 가장 대표적인 자동 평가(Auto-Evaluation) 프레임워크는 무엇인가요?",
+      options: [
+        { id: "1", text: "Ragas", isCorrect: true, explanation: "정답입니다! Ragas(RAG Assessment)는 RAG 시스템의 검색 성능과 생성 성능을 수치화해주는 대표적인 도구입니다." },
+        { id: "2", text: "LangSmith", isCorrect: false, explanation: "LangSmith는 로깅과 모니터링 도구입니다." },
+        { id: "3", text: "Qdrant", isCorrect: false, explanation: "Qdrant는 벡터 데이터베이스입니다." },
+        { id: "4", text: "FastEmbed", isCorrect: false, explanation: "FastEmbed는 임베딩 생성 도구입니다." }
+      ]
+    },
+    {
+      question: "Ragas의 3대 주요 평가 지표(Metric) 중, 'RAG가 생성한 답변이 원래의 주어진 문서(Context)에 기반하여 작성되었는가? 없는 말을 지어내지 않았는가?'를 측정하는 지표는?",
+      options: [
+        { id: "1", text: "Faithfulness (충실도)", isCorrect: true, explanation: "정답입니다! 답변이 문서에 얼마나 충실한지(환각이 없는지)를 평가합니다." },
+        { id: "2", text: "Answer Relevance (답변 관련성)", isCorrect: false, explanation: "질문과 답변이 관련되어 있는지를 평가합니다." },
+        { id: "3", text: "Context Precision (문맥 정확성)", isCorrect: false, explanation: "검색된 문서의 순위 정확도를 평가합니다." },
+        { id: "4", text: "Context Recall (문맥 재현율)", isCorrect: false, explanation: "필요한 정보가 모두 검색되었는지를 평가합니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '검색기(Retriever)가 사용자의 질문에 답하기 위해 필요한 문서를 하나도 빠짐없이 모두 잘 찾아왔는가?'를 측정하는 지표는?",
+      options: [
+        { id: "1", text: "Context Precision", isCorrect: false, explanation: "검색 결과 중 진짜 정답 문서가 상위에 있는가를 봅니다." },
+        { id: "2", text: "Context Recall (문맥 재현율)", isCorrect: true, explanation: "정답입니다! Ground Truth(실제 정답)를 맞히기 위한 정보가 Context에 다 있는지(Recall) 확인합니다." },
+        { id: "3", text: "Faithfulness", isCorrect: false, explanation: "답변이 문서에 충실한가를 봅니다." },
+        { id: "4", text: "Answer Relevance", isCorrect: false, explanation: "질문과 답변의 관련성을 봅니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '검색된 문서들(Contexts) 중에서 진짜 정답을 포함한 유용한 문서들이 상위(Top-K) 랭킹에 잘 위치해 있는가?'를 평가하는 지표는?",
+      options: [
+        { id: "1", text: "Context Precision (문맥 정확도)", isCorrect: true, explanation: "정답입니다! 랭킹과 노이즈(관련 없는 문서)의 비율을 평가합니다." },
+        { id: "2", text: "Context Recall", isCorrect: false, explanation: "필요한 정보를 다 찾았는가를 봅니다." },
+        { id: "3", text: "Answer Relevance", isCorrect: false, explanation: "답변 자체의 퀄리티를 봅니다." },
+        { id: "4", text: "Faithfulness", isCorrect: false, explanation: "답변의 환각 여부를 봅니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '최종 생성된 답변이 처음에 사용자가 물어본 질문(Question)의 의도에 정확히 부합하는가?'를 평가하는 지표는?",
+      options: [
+        { id: "1", text: "Answer Relevance (답변 관련성)", isCorrect: true, explanation: "정답입니다! 질문과 상관없는 동문서답을 하는지 평가합니다." },
+        { id: "2", text: "Faithfulness", isCorrect: false, explanation: "주어진 문서에만 기반했는지 평가합니다." },
+        { id: "3", text: "Context Precision", isCorrect: false, explanation: "검색 결과의 순위를 봅니다." },
+        { id: "4", text: "Context Recall", isCorrect: false, explanation: "검색의 누락 여부를 봅니다." }
+      ]
+    },
+    {
+      question: "RAG 시스템을 평가하려면 보통 사람이 직접 정답셋(Ground Truth)을 만들어야 합니다. 이 수고를 덜기 위해 LLM 스스로 질문과 정답 쌍을 자동으로 생성하게 하는 기법을 무엇이라고 하나요?",
+      options: [
+        { id: "1", text: "Synthetic Data Generation (합성 데이터 생성)", isCorrect: true, explanation: "정답입니다! 문서만 던져주면 LLM이 알아서 평가용 Q&A 셋을 만들어줍니다." },
+        { id: "2", text: "Manual Annotation (수동 레이블링)", isCorrect: false, explanation: "사람이 직접 하는 방식입니다." },
+        { id: "3", text: "Active Learning (능동 학습)", isCorrect: false, explanation: "모델 학습 기법 중 하나입니다." },
+        { id: "4", text: "Transfer Learning (전이 학습)", isCorrect: false, explanation: "다른 모델의 가중치를 가져오는 기법입니다." }
+      ]
+    },
+    {
+      question: "기존의 머신러닝 평가 지표인 BLEU나 ROUGE 점수 대신, Ragas와 같이 LLM을 심판(Judge)으로 사용하는 'LLM-as-a-Judge' 방식이 RAG 평가에 더 적합한 이유는?",
+      options: [
+        { id: "1", text: "계산 속도가 100배 이상 빠르기 때문에", isCorrect: false, explanation: "LLM을 호출하므로 속도는 오히려 훨씬 느립니다." },
+        { id: "2", text: "단어의 단순 일치 여부가 아니라, 의미(Semantic) 기반의 문맥과 논리를 사람처럼 평가할 수 있기 때문에", isCorrect: true, explanation: "정답입니다! BLEU는 단어가 다르면 틀렸다고 하지만, LLM은 의미가 같으면 맞다고 판단합니다." },
+        { id: "3", text: "오픈소스라서 비용이 전혀 들지 않기 때문에", isCorrect: false, explanation: "API 호출 비용이 발생합니다." },
+        { id: "4", text: "파이썬 코드를 한 줄만 쓰면 되기 때문에", isCorrect: false, explanation: "설치와 세팅이 꽤 복잡합니다." }
+      ]
+    },
+    {
+      question: "Ragas로 평가를 수행하기 위해 반드시 준비해야 하는 데이터셋(Dataset)의 필수 컬럼(항목) 4가지는 무엇인가요?",
+      options: [
+        { id: "1", text: "question, answer, contexts, ground_truth", isCorrect: true, explanation: "정답입니다! 질문, 내 모델의 답변, 검색된 문서 리스트, 실제 정답 이 4가지가 있어야 모든 지표를 평가할 수 있습니다." },
+        { id: "2", text: "question, answer, score, feedback", isCorrect: false, explanation: "평가 결과로 나오는 항목입니다." },
+        { id: "3", text: "input, output, label, accuracy", isCorrect: false, explanation: "일반 머신러닝의 항목입니다." },
+        { id: "4", text: "query, response, document, embedding", isCorrect: false, explanation: "Ragas의 표준 컬럼명이 아닙니다." }
+      ]
+    },
+    {
+      question: "Ragas 평가 결과, Context Precision(정확도)은 낮은데 Context Recall(재현율)은 높게 나왔다면, 현재 RAG 시스템의 검색 상태는 어떠한가요?",
+      options: [
+        { id: "1", text: "검색을 아예 못하고 있다.", isCorrect: false, explanation: "Recall이 높다는 것은 필요한 정보는 찾았다는 뜻입니다." },
+        { id: "2", text: "정답 문서를 잘 찾아오긴 하지만, 관련 없는 쓰레기 문서(노이즈)도 랭킹 상위에 너무 많이 포함되어 있다.", isCorrect: true, explanation: "정답입니다! 다 긁어모으긴(Recall ⬆) 했으나 정교함(Precision ⬇)이 떨어지는 상태입니다." },
+        { id: "3", text: "너무 까다롭게 검색해서 꼭 필요한 문서조차 놓치고 있다.", isCorrect: false, explanation: "이 경우는 Precision은 높고 Recall이 낮은 상태입니다." },
+        { id: "4", text: "답변의 환각(Hallucination)이 심한 상태이다.", isCorrect: false, explanation: "이는 Faithfulness와 관련이 있습니다." }
+      ]
+    },
+    {
+      question: "Ragas 평가 결과, Faithfulness(충실도) 점수가 매우 낮게 나왔습니다. 이를 해결하기 위한 가장 적절한 조치는?",
+      options: [
+        { id: "1", text: "프롬프트에 '반드시 주어진 Context 내에서만 답변하고, 모르면 모른다고 하라'는 지시를 강하게 추가한다.", isCorrect: true, explanation: "정답입니다! 환각을 줄이기 위해서는 프롬프트 제어가 필수적입니다." },
+        { id: "2", text: "벡터 DB의 차원(Dimension) 수를 늘린다.", isCorrect: false, explanation: "검색기(Retriever)의 문제라기보다는 생성기(Generator)의 문제입니다." },
+        { id: "3", text: "TextSplitter의 청크 사이즈를 작게 줄인다.", isCorrect: false, explanation: "환각 해결과 직접적 연관이 적습니다." },
+        { id: "4", text: "RRF(Reciprocal Rank Fusion)를 도입한다.", isCorrect: false, explanation: "검색 결과 융합 방식입니다." }
+      ]
+    },
+    {
+      question: "LangSmith와 Ragas를 결합해서 사용할 때 얻을 수 있는 시너지는 무엇인가요?",
+      options: [
+        { id: "1", text: "비용이 절반으로 줄어든다.", isCorrect: false, explanation: "비용 할인은 없습니다." },
+        { id: "2", text: "Ragas가 자동 평가한 각 지표 점수를 LangSmith의 대시보드에서 시각적으로 추적하고 기록(Log)할 수 있다.", isCorrect: true, explanation: "정답입니다! Ragas는 채점기, LangSmith는 성적표 역할을 합니다." },
+        { id: "3", text: "코드 작성 없이 드래그 앤 드롭만으로 RAG를 만들 수 있다.", isCorrect: false, explanation: "노코드 툴이 아닙니다." },
+        { id: "4", text: "오픈소스 모델을 무료로 다운로드 받을 수 있다.", isCorrect: false, explanation: "모델 저장소가 아닙니다." }
+      ]
+    },
+    {
+      question: "LLM-as-a-Judge 방식을 사용할 때, 심판(Judge) 역할을 하는 LLM 모델로 가장 권장되는 것은?",
+      options: [
+        { id: "1", text: "오픈소스 소형 모델 (예: Llama-3-8B)", isCorrect: false, explanation: "심판은 똑똑해야 합니다." },
+        { id: "2", text: "빠르고 저렴한 모델 (예: GPT-3.5-turbo)", isCorrect: false, explanation: "평가 능력이 떨어질 수 있습니다." },
+        { id: "3", text: "가장 똑똑하고 성능이 뛰어난 모델 (예: GPT-4o, Claude 3.5 Sonnet 등)", isCorrect: true, explanation: "정답입니다! 평가자가 수험생보다 똑똑해야 깐깐하고 정확하게 채점할 수 있습니다." },
+        { id: "4", text: "학습되지 않은 무작위 가중치 모델", isCorrect: false, explanation: "평가 자체가 불가능합니다." }
+      ]
+    },
+    {
+      question: "Ragas의 Answer Correctness (답변 정확도) 지표는 어떤 방식으로 계산되나요?",
+      options: [
+        { id: "1", text: "정답 글자 수와 답변 글자 수가 똑같은지 비교한다.", isCorrect: false, explanation: "단순 글자 수 비교가 아닙니다." },
+        { id: "2", text: "의미적 유사도(Semantic Similarity)와 사실적 일치도(Factual Similarity)의 가중 평균으로 계산된다.", isCorrect: true, explanation: "정답입니다! 두 문장이 의미상 같은지와 팩트가 일치하는지를 종합적으로 평가합니다." },
+        { id: "3", text: "코드의 실행 시간이 얼마나 빠른지 잰다.", isCorrect: false, explanation: "속도 평가 지표가 아닙니다." },
+        { id: "4", text: "답변에 특수문자가 얼마나 포함되었는지 센다.", isCorrect: false, explanation: "의미 없는 기준입니다." }
+      ]
+    },
+    {
+      question: "RAG 시스템의 지속적인 개선 사이클(Iterative Improvement)로 가장 알맞은 순서는?",
+      options: [
+        { id: "1", text: "모델 변경 -> 텍스트 분할 -> 평가", isCorrect: false, explanation: "평가가 먼저 있어야 개선 방향을 잡습니다." },
+        { id: "2", text: "평가(Ragas) 수행 -> 취약점 발견(예: Recall 부족) -> 해당 파이프라인 컴포넌트 수정(예: 검색 알고리즘 변경) -> 재평가", isCorrect: true, explanation: "정답입니다! 측정할 수 없으면 관리할 수 없다는 원칙에 따라 평가-분석-수정 사이클을 돕니다." },
+        { id: "3", text: "데이터 증강 -> 평가 -> 모델 변경", isCorrect: false, explanation: "무조건 모델을 변경하는 것은 아닙니다." },
+        { id: "4", text: "시스템 구축 -> 즉시 배포 -> 로그 확인", isCorrect: false, explanation: "배포 전에 평가가 필요합니다." }
+      ]
+    },
+    {
+      question: "Ragas를 사용할 때 가장 주의해야 할 '비용(Cost)' 측면의 특징은 무엇인가요?",
+      options: [
+        { id: "1", text: "라이브러리 자체가 유료 구독형이다.", isCorrect: false, explanation: "오픈소스 라이브러리입니다." },
+        { id: "2", text: "한 번 평가를 돌릴 때마다 수많은 LLM API 호출이 발생하므로 토큰 사용량(비용)이 크게 증가할 수 있다.", isCorrect: true, explanation: "정답입니다! 각 지표마다, 각 질문마다 LLM을 여러 번 호출하므로 비용 모니터링이 필수입니다." },
+        { id: "3", text: "AWS 서버를 반드시 임대해야 한다.", isCorrect: false, explanation: "로컬 컴퓨터에서도 실행 가능합니다." },
+        { id: "4", text: "평가 시마다 Qdrant 데이터베이스 용량이 두 배로 늘어난다.", isCorrect: false, explanation: "데이터베이스와는 무관한 비용입니다." }
+      ]
+    }
+  ]}
+/>
+
+---
+
+## 💡 7. 핵심 요약 (Summary)
+
+<SummaryBox 
+  title="제 10장 요약 및 핵심 포인트"
+  points={[
+    "RAG 평가는 검색 모듈(Retrieval)이 일을 잘 했는지, 생성 모듈(Generation)이 말을 잘 지어내지 않고 충실히 답변했는지 분리해서 측정한다.",
+    "RAGAS는 정량적으로 RAG의 성능을 매기는 대표적인 평가 프레임워크이다.",
+    "Faithfulness는 할루시네이션을 점검하고, Answer Relevancy는 동문서답 여부를 체크한다.",
+    "Context Recall은 정답 도출에 필요한 문서를 빠짐없이 가져왔는지, Context Precision은 유용한 문서가 상위 노출되었는지를 점검한다.",
+    "RAGAS의 TestsetGenerator를 사용하면 문서에서 질문-정답 쌍을 자동으로 생성하여 평가 데이터셋을 구축할 수 있다.",
+    "RAG 시스템은 평가(RAGAS) → 취약점 발견 → 컴포넌트 수정 → 재평가의 반복적인 개선 사이클을 통해 발전시킨다."
+  ]}
+/>
+
+---
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "RAG 파이프라인의 성능을 객관적으로 평가하기 위해 등장한 가장 대표적인 자동 평가(Auto-Evaluation) 프레임워크는 무엇인가요?",
+      options: [
+        { id: "1", text: "Ragas", isCorrect: true, explanation: "정답입니다! Ragas(RAG Assessment)는 RAG 시스템의 검색 성능과 생성 성능을 수치화해주는 대표적인 도구입니다." },
+        { id: "2", text: "LangSmith", isCorrect: false, explanation: "LangSmith는 로깅과 모니터링 도구입니다." },
+        { id: "3", text: "Qdrant", isCorrect: false, explanation: "Qdrant는 벡터 데이터베이스입니다." },
+        { id: "4", text: "FastEmbed", isCorrect: false, explanation: "FastEmbed는 임베딩 생성 도구입니다." }
+      ]
+    },
+    {
+      question: "Ragas의 3대 주요 평가 지표(Metric) 중, 'RAG가 생성한 답변이 원래의 주어진 문서(Context)에 기반하여 작성되었는가? 없는 말을 지어내지 않았는가?'를 측정하는 지표는?",
+      options: [
+        { id: "1", text: "Faithfulness (충실도)", isCorrect: true, explanation: "정답입니다! 답변이 문서에 얼마나 충실한지(환각이 없는지)를 평가합니다." },
+        { id: "2", text: "Answer Relevance (답변 관련성)", isCorrect: false, explanation: "질문과 답변이 관련되어 있는지를 평가합니다." },
+        { id: "3", text: "Context Precision (문맥 정확성)", isCorrect: false, explanation: "검색된 문서의 순위 정확도를 평가합니다." },
+        { id: "4", text: "Context Recall (문맥 재현율)", isCorrect: false, explanation: "필요한 정보가 모두 검색되었는지를 평가합니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '검색기(Retriever)가 사용자의 질문에 답하기 위해 필요한 문서를 하나도 빠짐없이 모두 잘 찾아왔는가?'를 측정하는 지표는?",
+      options: [
+        { id: "1", text: "Context Precision", isCorrect: false, explanation: "검색 결과 중 진짜 정답 문서가 상위에 있는가를 봅니다." },
+        { id: "2", text: "Context Recall (문맥 재현율)", isCorrect: true, explanation: "정답입니다! Ground Truth(실제 정답)를 맞히기 위한 정보가 Context에 다 있는지(Recall) 확인합니다." },
+        { id: "3", text: "Faithfulness", isCorrect: false, explanation: "답변이 문서에 충실한가를 봅니다." },
+        { id: "4", text: "Answer Relevance", isCorrect: false, explanation: "질문과 답변의 관련성을 봅니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '검색된 문서들(Contexts) 중에서 진짜 정답을 포함한 유용한 문서들이 상위(Top-K) 랭킹에 잘 위치해 있는가?'를 평가하는 지표는?",
+      options: [
+        { id: "1", text: "Context Precision (문맥 정확도)", isCorrect: true, explanation: "정답입니다! 랭킹과 노이즈(관련 없는 문서)의 비율을 평가합니다." },
+        { id: "2", text: "Context Recall", isCorrect: false, explanation: "필요한 정보를 다 찾았는가를 봅니다." },
+        { id: "3", text: "Answer Relevance", isCorrect: false, explanation: "답변 자체의 퀄리티를 봅니다." },
+        { id: "4", text: "Faithfulness", isCorrect: false, explanation: "답변의 환각 여부를 봅니다." }
+      ]
+    },
+    {
+      question: "Ragas의 평가 지표 중, '최종 생성된 답변이 처음에 사용자가 물어본 질문(Question)의 의도에 정확히 부합하는가?'를 평가하는 지표는?",
+      options: [
+        { id: "1", text: "Answer Relevance (답변 관련성)", isCorrect: true, explanation: "정답입니다! 질문과 상관없는 동문서답을 하는지 평가합니다." },
+        { id: "2", text: "Faithfulness", isCorrect: false, explanation: "주어진 문서에만 기반했는지 평가합니다." },
+        { id: "3", text: "Context Precision", isCorrect: false, explanation: "검색 결과의 순위를 봅니다." },
+        { id: "4", text: "Context Recall", isCorrect: false, explanation: "검색의 누락 여부를 봅니다." }
+      ]
+    },
+    {
+      question: "RAG 시스템을 평가하려면 보통 사람이 직접 정답셋(Ground Truth)을 만들어야 합니다. 이 수고를 덜기 위해 LLM 스스로 질문과 정답 쌍을 자동으로 생성하게 하는 기법을 무엇이라고 하나요?",
+      options: [
+        { id: "1", text: "Synthetic Data Generation (합성 데이터 생성)", isCorrect: true, explanation: "정답입니다! 문서만 던져주면 LLM이 알아서 평가용 Q&A 셋을 만들어줍니다." },
+        { id: "2", text: "Manual Annotation (수동 레이블링)", isCorrect: false, explanation: "사람이 직접 하는 방식입니다." },
+        { id: "3", text: "Active Learning (능동 학습)", isCorrect: false, explanation: "모델 학습 기법 중 하나입니다." },
+        { id: "4", text: "Transfer Learning (전이 학습)", isCorrect: false, explanation: "다른 모델의 가중치를 가져오는 기법입니다." }
+      ]
+    },
+    {
+      question: "기존의 머신러닝 평가 지표인 BLEU나 ROUGE 점수 대신, Ragas와 같이 LLM을 심판(Judge)으로 사용하는 'LLM-as-a-Judge' 방식이 RAG 평가에 더 적합한 이유는?",
+      options: [
+        { id: "1", text: "계산 속도가 100배 이상 빠르기 때문에", isCorrect: false, explanation: "LLM을 호출하므로 속도는 오히려 훨씬 느립니다." },
+        { id: "2", text: "단어의 단순 일치 여부가 아니라, 의미(Semantic) 기반의 문맥과 논리를 사람처럼 평가할 수 있기 때문에", isCorrect: true, explanation: "정답입니다! BLEU는 단어가 다르면 틀렸다고 하지만, LLM은 의미가 같으면 맞다고 판단합니다." },
+        { id: "3", text: "오픈소스라서 비용이 전혀 들지 않기 때문에", isCorrect: false, explanation: "API 호출 비용이 발생합니다." },
+        { id: "4", text: "파이썬 코드를 한 줄만 쓰면 되기 때문에", isCorrect: false, explanation: "설치와 세팅이 꽤 복잡합니다." }
+      ]
+    },
+    {
+      question: "Ragas로 평가를 수행하기 위해 반드시 준비해야 하는 데이터셋(Dataset)의 필수 컬럼(항목) 4가지는 무엇인가요?",
+      options: [
+        { id: "1", text: "question, answer, contexts, ground_truth", isCorrect: true, explanation: "정답입니다! 질문, 내 모델의 답변, 검색된 문서 리스트, 실제 정답 이 4가지가 있어야 모든 지표를 평가할 수 있습니다." },
+        { id: "2", text: "question, answer, score, feedback", isCorrect: false, explanation: "평가 결과로 나오는 항목입니다." },
+        { id: "3", text: "input, output, label, accuracy", isCorrect: false, explanation: "일반 머신러닝의 항목입니다." },
+        { id: "4", text: "query, response, document, embedding", isCorrect: false, explanation: "Ragas의 표준 컬럼명이 아닙니다." }
+      ]
+    },
+    {
+      question: "Ragas 평가 결과, Context Precision(정확도)은 낮은데 Context Recall(재현율)은 높게 나왔다면, 현재 RAG 시스템의 검색 상태는 어떠한가요?",
+      options: [
+        { id: "1", text: "검색을 아예 못하고 있다.", isCorrect: false, explanation: "Recall이 높다는 것은 필요한 정보는 찾았다는 뜻입니다." },
+        { id: "2", text: "정답 문서를 잘 찾아오긴 하지만, 관련 없는 쓰레기 문서(노이즈)도 랭킹 상위에 너무 많이 포함되어 있다.", isCorrect: true, explanation: "정답입니다! 다 긁어모으긴(Recall ⬆) 했으나 정교함(Precision ⬇)이 떨어지는 상태입니다." },
+        { id: "3", text: "너무 까다롭게 검색해서 꼭 필요한 문서조차 놓치고 있다.", isCorrect: false, explanation: "이 경우는 Precision은 높고 Recall이 낮은 상태입니다." },
+        { id: "4", text: "답변의 환각(Hallucination)이 심한 상태이다.", isCorrect: false, explanation: "이는 Faithfulness와 관련이 있습니다." }
+      ]
+    },
+    {
+      question: "Ragas 평가 결과, Faithfulness(충실도) 점수가 매우 낮게 나왔습니다. 이를 해결하기 위한 가장 적절한 조치는?",
+      options: [
+        { id: "1", text: "프롬프트에 '반드시 주어진 Context 내에서만 답변하고, 모르면 모른다고 하라'는 지시를 강하게 추가한다.", isCorrect: true, explanation: "정답입니다! 환각을 줄이기 위해서는 프롬프트 제어가 필수적입니다." },
+        { id: "2", text: "벡터 DB의 차원(Dimension) 수를 늘린다.", isCorrect: false, explanation: "검색기(Retriever)의 문제라기보다는 생성기(Generator)의 문제입니다." },
+        { id: "3", text: "TextSplitter의 청크 사이즈를 작게 줄인다.", isCorrect: false, explanation: "환각 해결과 직접적 연관이 적습니다." },
+        { id: "4", text: "RRF(Reciprocal Rank Fusion)를 도입한다.", isCorrect: false, explanation: "검색 결과 융합 방식입니다." }
+      ]
+    },
+    {
+      question: "LangSmith와 Ragas를 결합해서 사용할 때 얻을 수 있는 시너지는 무엇인가요?",
+      options: [
+        { id: "1", text: "비용이 절반으로 줄어든다.", isCorrect: false, explanation: "비용 할인은 없습니다." },
+        { id: "2", text: "Ragas가 자동 평가한 각 지표 점수를 LangSmith의 대시보드에서 시각적으로 추적하고 기록(Log)할 수 있다.", isCorrect: true, explanation: "정답입니다! Ragas는 채점기, LangSmith는 성적표 역할을 합니다." },
+        { id: "3", text: "코드 작성 없이 드래그 앤 드롭만으로 RAG를 만들 수 있다.", isCorrect: false, explanation: "노코드 툴이 아닙니다." },
+        { id: "4", text: "오픈소스 모델을 무료로 다운로드 받을 수 있다.", isCorrect: false, explanation: "모델 저장소가 아닙니다." }
+      ]
+    },
+    {
+      question: "LLM-as-a-Judge 방식을 사용할 때, 심판(Judge) 역할을 하는 LLM 모델로 가장 권장되는 것은?",
+      options: [
+        { id: "1", text: "오픈소스 소형 모델 (예: Llama-3-8B)", isCorrect: false, explanation: "심판은 똑똑해야 합니다." },
+        { id: "2", text: "빠르고 저렴한 모델 (예: GPT-3.5-turbo)", isCorrect: false, explanation: "평가 능력이 떨어질 수 있습니다." },
+        { id: "3", text: "가장 똑똑하고 성능이 뛰어난 모델 (예: GPT-4o, Claude 3.5 Sonnet 등)", isCorrect: true, explanation: "정답입니다! 평가자가 수험생보다 똑똑해야 깐깐하고 정확하게 채점할 수 있습니다." },
+        { id: "4", text: "학습되지 않은 무작위 가중치 모델", isCorrect: false, explanation: "평가 자체가 불가능합니다." }
+      ]
+    },
+    {
+      question: "Ragas의 Answer Correctness (답변 정확도) 지표는 어떤 방식으로 계산되나요?",
+      options: [
+        { id: "1", text: "정답 글자 수와 답변 글자 수가 똑같은지 비교한다.", isCorrect: false, explanation: "단순 글자 수 비교가 아닙니다." },
+        { id: "2", text: "의미적 유사도(Semantic Similarity)와 사실적 일치도(Factual Similarity)의 가중 평균으로 계산된다.", isCorrect: true, explanation: "정답입니다! 두 문장이 의미상 같은지와 팩트가 일치하는지를 종합적으로 평가합니다." },
+        { id: "3", text: "코드의 실행 시간이 얼마나 빠른지 잰다.", isCorrect: false, explanation: "속도 평가 지표가 아닙니다." },
+        { id: "4", text: "답변에 특수문자가 얼마나 포함되었는지 센다.", isCorrect: false, explanation: "의미 없는 기준입니다." }
+      ]
+    },
+    {
+      question: "RAG 시스템의 지속적인 개선 사이클(Iterative Improvement)로 가장 알맞은 순서는?",
+      options: [
+        { id: "1", text: "모델 변경 -> 텍스트 분할 -> 평가", isCorrect: false, explanation: "평가가 먼저 있어야 개선 방향을 잡습니다." },
+        { id: "2", text: "평가(Ragas) 수행 -> 취약점 발견(예: Recall 부족) -> 해당 파이프라인 컴포넌트 수정(예: 검색 알고리즘 변경) -> 재평가", isCorrect: true, explanation: "정답입니다! 측정할 수 없으면 관리할 수 없다는 원칙에 따라 평가-분석-수정 사이클을 돕니다." },
+        { id: "3", text: "데이터 증강 -> 평가 -> 모델 변경", isCorrect: false, explanation: "무조건 모델을 변경하는 것은 아닙니다." },
+        { id: "4", text: "시스템 구축 -> 즉시 배포 -> 로그 확인", isCorrect: false, explanation: "배포 전에 평가가 필요합니다." }
+      ]
+    },
+    {
+      question: "Ragas를 사용할 때 가장 주의해야 할 '비용(Cost)' 측면의 특징은 무엇인가요?",
+      options: [
+        { id: "1", text: "라이브러리 자체가 유료 구독형이다.", isCorrect: false, explanation: "오픈소스 라이브러리입니다." },
+        { id: "2", text: "한 번 평가를 돌릴 때마다 수많은 LLM API 호출이 발생하므로 토큰 사용량(비용)이 크게 증가할 수 있다.", isCorrect: true, explanation: "정답입니다! 각 지표마다, 각 질문마다 LLM을 여러 번 호출하므로 비용 모니터링이 필수입니다." },
+        { id: "3", text: "AWS 서버를 반드시 임대해야 한다.", isCorrect: false, explanation: "로컬 컴퓨터에서도 실행 가능합니다." },
+        { id: "4", text: "평가 시마다 Qdrant 데이터베이스 용량이 두 배로 늘어난다.", isCorrect: false, explanation: "데이터베이스와는 무관한 비용입니다." }
+      ]
+    }
+  ]}
+/>
+

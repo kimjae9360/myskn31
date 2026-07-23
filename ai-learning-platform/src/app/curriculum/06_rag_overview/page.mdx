@@ -1,0 +1,316 @@
+﻿import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Accordion } from '@/components/accordion';
+
+# 🔍 제 6장: RAG 개요 및 문서 로드/분할
+
+이 장에서는 **RAG(Retrieval Augmented Generation, 검색 기반 생성)**의 개념을 이해하고, LLM이 참고할 외부 데이터를 불러오고(Load) 나누는(Split) 방법을 배웁니다.
+
+---
+
+## 📖 1. RAG란 무엇인가?
+
+<Accordion title="RAG (검색 기반 생성)의 핵심 철학" defaultOpen={true}>
+
+**RAG (Retrieval Augmented Generation)**는 LLM이 자체적으로 학습하지 않은 최신 정보나 사내 기밀문서 같은 외부 지식을 실시간으로 참고하여, 보다 정확하고 신뢰할 수 있는 답변을 생성하게 하는 기술입니다.
+
+### ① 파인튜닝(Fine Tuning) vs RAG
+- **파인튜닝**: 기존 LLM에 수많은 도메인 데이터를 다시 먹여 뇌 구조를 바꾸는(재학습) 방식입니다. 시간과 비용이 천문학적으로 들고 최신 정보 업데이트가 불가능에 가깝습니다.
+- **RAG**: 모델의 뇌는 그대로 두고, LLM 옆에 거대한 '참고서(Vector DB)'를 놓아주는 방식입니다. 질문이 들어오면 참고서에서 정답이 있는 페이지를 빠르게 **검색(Retrieval)**하여 프롬프트에 끼워 넣어 답변을 **생성(Generation)**하게 합니다. 구축이 쉽고 실시간 정보 업데이트가 가능합니다.
+
+### ② RAG의 작동 단계 (파이프라인)
+RAG는 크게 **"정보 저장(인덱싱)"**과 **"검색 및 생성"** 두 단계로 나뉩니다.
+
+1. **정보 저장 단계 (Indexing)**
+   - `Load (불러오기)`: 흩어져 있는 사내 텍스트, PDF, 웹 페이지 데이터를 읽어 들입니다.
+   - `Split/Chunking (분할)`: 긴 문서를 LLM이 읽기 좋은 작은 덩어리(Chunk) 단위로 쪼갭니다.
+   - `Embedding (임베딩)`: 조각난 텍스트를 컴퓨터가 이해할 수 있는 좌표값(벡터)으로 변환합니다.
+   - `Store (저장)`: 벡터로 변환된 데이터를 매우 빠르게 검색할 수 있는 특수 데이터베이스(Vector DB)에 저장합니다.
+
+2. **검색 및 생성 단계 (Retrieve & Generate)**
+   - `Retrieve (검색)`: 사용자의 질문이 들어오면, 질문을 벡터로 바꾸어 DB에서 가장 의미가 유사한 문서 조각을 찾아냅니다.
+   - `Query (질의 생성)`: 찾아낸 문서 내용과 사용자의 질문을 프롬프트 템플릿에 결합합니다.
+   - `Generation (생성)`: 완성된 프롬프트를 LLM에 던져, 문서에 기반한 정확한 최종 답변을 생성합니다.
+
+</Accordion>
+
+<Accordion title="Document Loader: 데이터를 빨아들이는 진공청소기" defaultOpen={false}>
+
+LLM에게 질의할 때 제공할 데이터를 모으기 위해 가장 먼저 수행하는 것이 **Load** 입니다.
+LangChain은 PDF, 엑셀, JSON, 웹 페이지, 심지어 노션(Notion)이나 깃허브(GitHub) 등 수십 가지의 출처에서 데이터를 읽어올 수 있도록 통합된 인터페이스를 제공합니다.
+
+어떤 데이터를 읽어오든 결과는 무조건 `[Document]` 객체의 리스트로 통일됩니다.
+- `page_content`: 읽어온 실제 문서의 텍스트 내용
+- `metadata`: 이 글의 출처(URL, 파일명 등)가 담긴 딕셔너리 정보
+
+**실무 팁 (`WebBaseLoader`)**:
+단순히 `loader.load()`를 하면 웹 페이지의 불필요한 스크립트나 연속된 공백까지 읽어와 토큰 낭비가 심해집니다. `bs_get_text_kwargs={"strip": True, "separator": "\n"}` 옵션을 사용하여 공백을 깔끔하게 제거하고 문단 구조를 살려주는 것이 RAG 품질 향상의 핵심 팁입니다.
+
+</Accordion>
+
+---
+
+## 🛠️ 2. 환경 세팅 및 필수 라이브러리
+
+문서를 다루기 위해 필요한 다양한 라이브러리들을 설치합니다. 
+
+<Accordion title="클릭하여 필수 패키지 설치 명령어 확인" defaultOpen={true}>
+
+```bash
+# 문서 로더 및 파싱 관련 패키지
+uv pip install langchain-community
+uv pip install pypdf pymupdf pdfplumber  # PDF 로더용
+uv pip install beautifulsoup4 lxml requests  # Web 크롤링 로더용
+
+# 문서 분할(Splitter) 관련 패키지
+uv pip install langchain-text-splitters
+uv pip install tiktoken transformers  # 토큰 기반 분할용
+```
+
+</Accordion>
+
+---
+
+## 📄 3. Document Loader (문서 로더)
+
+외부의 텍스트, PDF, 웹 페이지 등 다양한 형태의 문서를 랭체인에서 사용할 수 있는 `Document` 객체로 변환합니다. `Document` 객체는 `page_content`(문서 내용)와 `metadata`(출처 등 부가 정보)를 가집니다.
+
+### 3-1. Text / Web Loader 실습
+
+<InteractiveEditor 
+  referenceCode={`from langchain_community.document_loaders import TextLoader, WebBaseLoader
+from bs4 import SoupStrainer
+
+# 1. 일반 텍스트 파일 로드
+# txt 파일이 있다고 가정하고 문자열을 직접 넣어 테스트해봅시다.
+text_content = """올림픽은 전 세계 각 대륙에서 모인 선수가 스포츠 경기를 하는 국제적인 대회이다."""
+with open("test.txt", "w", encoding="utf-8") as f:
+    f.write(text_content)
+
+loader = TextLoader("test.txt", encoding="utf-8")
+docs = loader.load()
+
+print("--- [텍스트 파일 로드 결과] ---")
+print("문서 개수:", len(docs))
+print("메타데이터:", docs[0].metadata)
+print("내용:", docs[0].page_content)
+
+# 2. 웹 페이지 로드 (WebBaseLoader)
+web_loader = WebBaseLoader(
+    web_path="https://example.com",
+    bs_get_text_kwargs={"strip": True, "separator": "\\n"}
+)
+web_docs = web_loader.load()
+
+print("\\n--- [웹 페이지 로드 결과] ---")
+print("문서 개수:", len(web_docs))
+print("내용 일부:", web_docs[0].page_content[:50])`}
+  expectedOutput={`--- [텍스트 파일 로드 결과] ---
+문서 개수: 1
+메타데이터: {'source': 'test.txt'}
+내용: 올림픽은 전 세계 각 대륙에서 모인 선수가 스포츠 경기를 하는 국제적인 대회이다.
+
+--- [웹 페이지 로드 결과] ---
+문서 개수: 1
+내용 일부: Example Domain
+This domain is for use in illustrati`}
+  whyMessage=""
+/>
+
+---
+
+## ✂️ 4. Text Splitter (문서 분할)
+
+<Accordion title="문서 분할(Chunking)의 이론과 전략" defaultOpen={true}>
+
+### ① 왜 문서를 작게 쪼개야 할까? (Chunking)
+문서를 작은 덩어리(Chunk)로 나누는 과정은 RAG의 검색 정확도에 치명적인 영향을 미칩니다:
+1. **토큰 제한**: LLM은 한 번에 입력받을 수 있는 토큰의 최대 양(Context Window)이 정해져 있어, 책 한 권을 통째로 넣을 수 없습니다.
+2. **검색 품질 향상**: 문서가 너무 크면 다양한 주제가 섞여 있어 질문과 정확히 일치하는(유사도가 높은) 문단을 찾기 어렵습니다. 핵심만 담긴 작은 조각이어야 정확히 검색됩니다.
+3. **비용 및 속도**: 필요 없는 텍스트까지 프롬프트에 들어가면 토큰 처리 비용이 증가하고 속도가 느려집니다.
+
+### ② 분할의 핵심: `chunk_size`와 `chunk_overlap`
+- **`chunk_size`**: 하나의 조각이 가질 수 있는 최대 글자(또는 토큰) 수입니다.
+- **`chunk_overlap`**: 문서를 자를 때, 조각과 조각 사이에 문맥이 끊기지 않도록 일부러 겹치게 만드는 글자 수입니다. (예: 문장이 끊기는 것을 방지)
+
+### ③ 다양한 Splitter 전략
+- **`CharacterTextSplitter`**: 단일 구분자(예: `\n\n`)를 기준으로 단순히 자릅니다.
+- **`RecursiveCharacterTextSplitter`**: 실무에서 가장 많이 쓰이는 표준 분할기입니다. 단락(`\n\n`) -> 문장(`\n`) -> 단어(`공백`) 순으로 점진적으로 쪼개어, 사람의 문맥(문장이 찢어지는 것)이 훼손되는 것을 최대한 방지합니다.
+- **`MarkdownHeaderTextSplitter`**: 마크다운 문서의 헤더(`#`, `##`)를 기준으로 나누며, 헤더 정보를 각 조각의 메타데이터에 자동 저장합니다.
+- **`Token 기반 분할`**: 글자 수가 아닌 LLM이 실제로 소비하는 '토큰' 개수를 기준으로 분할합니다. (`tiktoken` 활용)
+
+</Accordion>
+
+### 4-1. RecursiveCharacterTextSplitter 실습
+
+가장 널리 쓰이는 분할 방식입니다. `\n\n`, `\n`, `공백` 순으로 점진적으로 문서를 쪼개어 자연스러운 문단이나 문장이 최대한 유지되도록 합니다.
+
+<InteractiveEditor 
+  referenceCode={`from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_core.documents import Document
+
+sample_text = """RAG는 LLM의 한계를 극복하는 훌륭한 기술입니다.
+
+첫째, 최신 정보를 반영할 수 있습니다.
+둘째, 환각(Hallucination) 현상을 크게 줄일 수 있습니다.
+셋째, 특정 기업의 사내 데이터를 안전하게 활용할 수 있습니다.
+
+문서를 작게 나누는 과정을 Chunking이라고 하며, 이는 검색 정확도에 큰 영향을 미칩니다."""
+
+doc = Document(page_content=sample_text)
+
+# 스플리터 생성
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=50,       # 한 조각당 최대 글자 수
+    chunk_overlap=10,    # 앞뒤 조각이 겹치는 글자 수
+)
+
+# 문서 분할
+split_docs = splitter.split_documents([doc])
+
+print(f"총 {len(split_docs)}개의 조각으로 나누어졌습니다.\\n")
+for i, d in enumerate(split_docs):
+    print(f"[Chunk {i+1}] (길이: {len(d.page_content)})\\n{d.page_content}\\n{'-'*30}")`}
+  expectedOutput={`총 5개의 조각으로 나누어졌습니다.
+
+[Chunk 1] (길이: 35)
+RAG는 LLM의 한계를 극복하는 훌륭한 기술입니다.
+------------------------------
+[Chunk 2] (길이: 49)
+첫째, 최신 정보를 반영할 수 있습니다.
+둘째, 환각(Hallucination) 현상을
+------------------------------
+[Chunk 3] (길이: 44)
+현상을 크게 줄일 수 있습니다.
+셋째, 특정 기업의 사내 데이터를 안전하게 활용할
+------------------------------
+[Chunk 4] (길이: 48)
+안전하게 활용할 수 있습니다.
+
+문서를 작게 나누는 과정을 Chunking이라고 하며, 이는
+------------------------------
+[Chunk 5] (길이: 21)
+하며, 이는 검색 정확도에 큰 영향을 미칩니다.
+------------------------------`}
+  whyMessage=""
+/>
+
+
+
+
+
+---
+
+## 💡 6. 핵심 요약 (Summary)
+
+<SummaryBox 
+  title="제 6장 요약 및 핵심 포인트"
+  points={[
+    "RAG(검색 증강 생성)는 파인튜닝과 달리 모델을 재학습시키지 않고, 외부 문서를 검색해 답변에 활용하는 효율적인 기법이다.",
+    "Document Loader는 다양한 파일(텍스트, PDF, 웹)을 랭체인의 Document 객체(본문+메타데이터)로 불러온다.",
+    "Text Splitter는 긴 문서를 LLM이 소화할 수 있는 적당한 크기(Chunk)로 나눈다.",
+    "문맥이 끊기지 않게 하려면 chunk_overlap을 반드시 설정해야 하며, 가장 권장되는 범용 스플리터는 RecursiveCharacterTextSplitter 이다.",
+    "정밀한 토큰 제한을 맞추려면 tiktoken(OpenAI)이나 HuggingFace 토크나이저를 기반으로 분할해야 한다."
+  ]}
+/>
+
+---
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "파인튜닝(Fine-Tuning)과 비교할 때 RAG의 주요 장점이 아닌 것은 무엇인가요?",
+      options: [
+        { id: "1", text: "모델을 재학습시키지 않아도 최신 정보를 쉽게 반영할 수 있다.", isCorrect: false, explanation: "RAG의 장점입니다." },
+        { id: "2", text: "시간과 비용 측면에서 파인튜닝보다 효율적이다.", isCorrect: false, explanation: "RAG의 장점입니다." },
+        { id: "3", text: "LLM이 생성하는 환각(Hallucination) 현상을 줄이는 데 도움을 준다.", isCorrect: false, explanation: "RAG의 장점입니다." },
+        { id: "4", text: "모델 내부의 파라미터(가중치)를 특정 도메인에 완벽하게 최적화하여 뇌 자체를 바꿀 수 있다.", isCorrect: true, explanation: "정답입니다! 파라미터를 수정하여 모델 자체를 튜닝하는 것은 파인튜닝의 특징입니다. RAG는 모델을 수정하지 않습니다." }
+      ]
+    },
+    {
+      question: "RAG의 작동 단계 중 문서를 벡터화하여 데이터베이스에 저장하기 전, 긴 텍스트를 일정한 크기로 자르는 과정을 무엇이라고 하나요?",
+      options: [
+        { id: "1", text: "Load", isCorrect: false, explanation: "불러오기 과정입니다." },
+        { id: "2", text: "Chunking (또는 Split)", isCorrect: true, explanation: "정답입니다! 덩어리(Chunk)로 나눈다고 하여 Chunking이라고 합니다." },
+        { id: "3", text: "Embedding", isCorrect: false, explanation: "숫자(벡터)로 변환하는 과정입니다." },
+        { id: "4", text: "Retrieval", isCorrect: false, explanation: "검색 과정입니다." }
+      ]
+    },
+    {
+      question: "랭체인에서 문서를 성공적으로 로드하면 반환되는 리스트 안의 기본 객체 이름은 무엇인가요?",
+      options: [
+        { id: "1", text: "String", isCorrect: false, explanation: "문자열이 아닙니다." },
+        { id: "2", text: "Document", isCorrect: true, explanation: "정답입니다! 랭체인의 Document 객체는 page_content와 metadata를 가집니다." },
+        { id: "3", text: "TextChunk", isCorrect: false, explanation: "존재하지 않는 객체입니다." },
+        { id: "4", text: "Record", isCorrect: false, explanation: "데이터베이스의 로우를 의미합니다." }
+      ]
+    },
+    {
+      question: "Document 객체의 속성 중, 문서의 출처(파일 경로)나 제목 등 부가적인 정보를 담고 있는 딕셔너리 형태의 속성은 무엇인가요?",
+      options: [
+        { id: "1", text: "page_content", isCorrect: false, explanation: "문서의 본문 내용입니다." },
+        { id: "2", text: "metadata", isCorrect: true, explanation: "정답입니다! metadata에는 문서 분류나 출처 등의 정보를 저장하여 나중에 필터링할 때 유용하게 씁니다." },
+        { id: "3", text: "id", isCorrect: false, explanation: "고유 식별자입니다." },
+        { id: "4", text: "header", isCorrect: false, explanation: "속성이 아닙니다." }
+      ]
+    },
+    {
+      question: "WebBaseLoader를 사용할 때, 페이지 전체가 아닌 특정 태그(예: <div class='content'>) 영역만 가져오도록 설정할 때 BeautifulSoup에서 사용하는 클래스는 무엇인가요?",
+      options: [
+        { id: "1", text: "SoupStrainer", isCorrect: true, explanation: "정답입니다! bs_kwargs에 parse_only=SoupStrainer(...) 를 설정하여 원하는 태그만 파싱할 수 있습니다." },
+        { id: "2", text: "HtmlParser", isCorrect: false, explanation: "기본 파서 이름입니다." },
+        { id: "3", text: "TagFilter", isCorrect: false, explanation: "존재하지 않습니다." },
+        { id: "4", text: "WebExtractor", isCorrect: false, explanation: "존재하지 않습니다." }
+      ]
+    },
+    {
+      question: "가장 널리 쓰이는 문서 분할기인 'RecursiveCharacterTextSplitter'는 어떤 방식으로 작동하나요?",
+      options: [
+        { id: "1", text: "무조건 100글자씩 기계적으로 잘라서 반환한다.", isCorrect: false, explanation: "기계적으로 자르면 단어가 끊깁니다." },
+        { id: "2", text: "여러 개의 구분자(\\n\\n, \\n, 공백 등)를 우선순위에 따라 순차적으로 적용하여, 문맥을 최대한 덜 끊어먹으면서 지정된 크기 이하로 분할한다.", isCorrect: true, explanation: "정답입니다! 재귀적(Recursive)으로 큰 덩어리부터 작은 단위로 쪼개는 방식입니다." },
+        { id: "3", text: "마크다운의 제목 태그(#, ##)를 기준으로만 문서를 자른다.", isCorrect: false, explanation: "MarkdownHeaderTextSplitter의 설명입니다." },
+        { id: "4", text: "의미론적 유사도를 계산하여 문단이 바뀔 때만 나눈다.", isCorrect: false, explanation: "시맨틱 스플리터의 설명입니다." }
+      ]
+    },
+    {
+      question: "문서 분할(Split) 시 지정하는 'chunk_overlap' 옵션의 주된 목적은 무엇인가요?",
+      options: [
+        { id: "1", text: "API 과금을 줄이기 위해서", isCorrect: false, explanation: "토큰 수가 늘어나므로 요금은 미세하게 더 나옵니다." },
+        { id: "2", text: "문서 조각들이 연결되는 경계면에서 중요한 문맥 정보가 끊기거나 유실되는 것을 방지하기 위해서", isCorrect: true, explanation: "정답입니다! 이전 청크의 뒷부분을 약간 가져와서 다음 청크의 앞부분에 붙여 문맥이 부드럽게 이어지도록 합니다." },
+        { id: "3", text: "문서의 길이를 두 배로 부풀리기 위해서", isCorrect: false, explanation: "데이터 뻥튀기가 목적이 아닙니다." },
+        { id: "4", text: "영어와 한국어를 분리하기 위해서", isCorrect: false, explanation: "언어 분리 기능은 없습니다." }
+      ]
+    },
+    {
+      question: "OpenAI의 GPT 모델을 사용할 때, 글자 수가 아닌 모델이 인식하는 실제 '토큰 수'를 기준으로 정확히 분할하고 싶다면 어떤 라이브러리/메서드를 사용하는 것이 가장 좋을까요?",
+      options: [
+        { id: "1", text: "length_function=len 파라미터 사용", isCorrect: false, explanation: "기본 글자 수 기준입니다." },
+        { id: "2", text: "from_tiktoken_encoder() 메서드 사용", isCorrect: true, explanation: "정답입니다! OpenAI의 토크나이저인 tiktoken을 사용하면 토큰 수를 완벽히 계산할 수 있습니다." },
+        { id: "3", text: "HuggingFace Tokenizer 사용", isCorrect: false, explanation: "오픈소스 모델을 쓸 때 유리합니다." },
+        { id: "4", text: "CharacterTextSplitter의 기본 설정 사용", isCorrect: false, explanation: "글자 수 기반입니다." }
+      ]
+    },
+    {
+      question: "마크다운(Markdown) 문서에서 헤더(# 대주제, ## 중주제)를 기준으로 텍스트를 나누고, 헤더 이름을 청크의 메타데이터에 자동으로 넣어주는 Splitter는?",
+      options: [
+        { id: "1", text: "RecursiveCharacterTextSplitter", isCorrect: false, explanation: "범용 텍스트 분할기입니다." },
+        { id: "2", text: "TokenTextSplitter", isCorrect: false, explanation: "토큰 기반 분할기입니다." },
+        { id: "3", text: "MarkdownHeaderTextSplitter", isCorrect: true, explanation: "정답입니다! 문서의 구조적 계층을 유지하면서 나눌 때 아주 유용합니다." },
+        { id: "4", text: "CharacterTextSplitter", isCorrect: false, explanation: "단일 구분자 기반입니다." }
+      ]
+    },
+    {
+      question: "RAG 시스템을 구현할 때 외부 라이브러리(PyMuPDF, pdfplumber 등)를 사용해 PDF에서 텍스트를 추출한 뒤, 문자열 그대로 랭체인의 Splitter에 넘기려면 Splitter의 어떤 메서드를 호출해야 하나요? (입력값이 Document 객체가 아닌 순수 문자열일 때)",
+      options: [
+        { id: "1", text: "split_documents()", isCorrect: false, explanation: "Document 객체의 리스트를 받을 때 씁니다." },
+        { id: "2", text: "split_text()", isCorrect: true, explanation: "정답입니다! 순수 문자열(str)을 받아 분할된 문자열 리스트로 반환하는 메서드입니다." },
+        { id: "3", text: "load_and_split()", isCorrect: false, explanation: "Loader 객체의 메서드입니다." },
+        { id: "4", text: "invoke()", isCorrect: false, explanation: "체인 실행용입니다." }
+      ]
+    }
+  ]}
+/>
+

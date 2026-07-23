@@ -1,0 +1,149 @@
+import { InteractiveEditor } from "@/components/interactive-editor";
+import { SummaryBox } from "@/components/summary-box";
+import { Accordion } from "@/components/accordion";
+
+# 12-2. Neo4j 완벽 가이드 (A to Z)
+
+GraphDB의 표준인 **Neo4j**의 설치부터, 직관적인 UI 사용법, Python 연동, 그리고 파이썬 코드상에서 데이터를 밀어넣는 방법까지 모든 과정을 상세하게 알아봅니다.
+
+<SummaryBox 
+  title="학습 목표"
+  points={[
+    "클라우드(AuraDB) 또는 로컬(Desktop) 환경에 Neo4j를 직접 구축할 수 있습니다.",
+    "Neo4j Browser를 사용해 시각적으로 데이터를 조회할 수 있습니다.",
+    "파이썬(Python) 환경에서 `langchain-neo4j` 패키지를 사용해 DB와 통신할 수 있습니다.",
+    "문서에서 추출한 GraphDocument를 파이썬 코드로 DB에 바로 적재할 수 있습니다."
+  ]}
+/>
+
+---
+
+## 🛠️ 1. Neo4j 설치 및 실행 (AuraDB vs Desktop)
+
+Neo4j는 무료 클라우드 환경과 오프라인 설치형 두 가지 방식을 모두 지원합니다.
+
+### 옵션 A. 클라우드 기반 (AuraDB Free) - 추천!
+설치 없이 바로 브라우저에서 실행 가능한 관리형 서비스입니다.
+
+1. **가입 및 로그인**: [Neo4j Console (console.neo4j.io)](https://console.neo4j.io) 에 접속합니다. 구글 계정으로 간편 가입이 가능합니다.
+2. **인스턴스 생성**: 우측 상단의 `New Instance`를 누르고, 무료 버전인 **AuraDB Free**를 선택합니다.
+3. **자격 증명 백업 (핵심)**: 인스턴스가 만들어지면 `Connection URI`, `Username`, `Password` 가 화면에 나타납니다. **비밀번호는 이 창을 닫으면 절대 다시 볼 수 없으므로** 꼭 어딘가에 복사해 두어야 합니다!
+4. 상태가 `Running`으로 바뀌면 준비 완료입니다.
+
+![Neo4j Aura Console](/neo4j_aura_console.png)
+*(AuraDB 콘솔: Running 상태에서 우측의 Open 버튼을 누르면 DB에 바로 접속됩니다.)*
+
+### 옵션 B. 로컬 설치형 (Neo4j Desktop)
+인터넷 연결이 없거나 5만 개 이상의 방대한 노드를 구축해야 할 때 사용합니다.
+
+1. [Neo4j Download 페이지](https://neo4j.com/download/)에서 Desktop 버전을 다운로드합니다.
+2. 프로그램을 설치하고 실행한 뒤, `Projects` > `New Project` > `Add` > `Local DBMS`를 통해 나만의 데이터베이스를 생성합니다.
+3. **Start** 버튼을 누르면 로컬 포트(일반적으로 `bolt://localhost:7687`)에서 DB가 구동됩니다.
+
+---
+
+## 🖥️ 2. Neo4j Browser 시각화 도구 사용하기
+
+DB가 실행 중이라면, 내장된 **Neo4j Browser**를 통해 데이터를 시각적으로 탐색할 수 있습니다. AuraDB 콘솔에서 `Open` 버튼을 누르거나, Desktop에서 `Open`을 누르면 접속됩니다.
+
+![Neo4j Browser UI](/neo4j_browser_ui.png)
+
+1. **상단 에디터**: `$ ` 라고 적힌 곳에 Cypher 쿼리문을 입력하고 엔터(또는 재생 버튼)를 누릅니다.
+2. **하단 캔버스**: 쿼리 결과가 동그란 노드(Node)와 화살표(Edge)로 시각화되어 렌더링됩니다. 노드를 마우스로 드래그하며 관계를 파악할 수 있습니다.
+3. **좌측 사이드바 (Database 아이콘)**: 현재 DB에 어떤 종류의 노드(레이블)와 어떤 타입의 관계(Relationship)가 존재하는지 요약해서 보여줍니다. 마우스로 클릭하면 자동으로 검색 쿼리가 입력됩니다.
+
+### 필수 Cypher 명령어 (꿀팁)
+- **전체 데이터 구조 보기**: `MATCH (n) RETURN n LIMIT 50` (데이터가 너무 많으면 브라우저가 느려지므로 `LIMIT`을 꼭 걸어주세요.)
+- **모든 데이터 삭제 (초기화)**: `MATCH (n) DETACH DELETE n` (관계를 모두 끊고 노드를 전부 삭제합니다. 매우 주의하세요!)
+
+---
+
+## 🐍 3. 파이썬(Python) 환경에서 Neo4j 완벽 연동하기
+
+이제 실제로 코딩(Python)을 통해 파이썬 데이터를 Neo4j로 밀어넣거나 가져오는 방법을 알아봅니다.
+
+### 3-1. 필수 패키지 설치
+`langchain-neo4j` 패키지는 Neo4j 공식 파이썬 드라이버를 래핑하여, LLM 파이프라인과 완벽하게 호환되게 해줍니다.
+
+```bash
+pip install langchain-neo4j neo4j
+```
+
+### 3-2. DB 연결 및 통신 (Neo4jGraph)
+
+<InteractiveEditor
+  referenceCode={`from langchain_neo4j import Neo4jGraph
+
+# 1. 자격 증명 설정 (AuraDB 또는 Desktop의 정보)
+NEO4J_URI = "neo4j+s://xxxx.databases.neo4j.io"
+NEO4J_USERNAME = "neo4j"
+NEO4J_PASSWORD = "my-secret-password"
+
+# 2. 객체 생성 (이때 DB와 실제 연결이 이루어집니다)
+graph = Neo4jGraph(
+    url=NEO4J_URI,
+    username=NEO4J_USERNAME,
+    password=NEO4J_PASSWORD
+)
+
+# 3. 직접 Cypher 쿼리 실행해보기 (DB 연동 테스트)
+# 노드를 하나 만들어봅시다.
+graph.query("CREATE (p:TestNode {message: 'Python Connected!'})")
+
+# 만든 노드를 조회해봅시다.
+result = graph.query("MATCH (n:TestNode) RETURN n.message AS msg")
+print("Neo4j 응답:", result)`}
+  showSolution={true}
+  readOnly={true}
+/>
+
+---
+
+## 📥 4. 추출한 데이터를 Neo4j에 바로 적재하는 방법
+
+일반적으로 GraphRAG 파이프라인에서는 `LLMGraphTransformer`를 이용해 문서를 `GraphDocument` 객체로 변환합니다. 변환된 이 파이썬 객체들을 어떻게 실제 Neo4j DB로 전송할까요?
+
+정답은 **`add_graph_documents`** 내장 함수를 사용하는 것입니다.
+
+<InteractiveEditor
+  referenceCode={`from langchain_neo4j import Neo4jGraph
+from langchain_core.documents import Document
+from langchain_experimental.graph_transformers import LLMGraphTransformer
+from langchain_openai import ChatOpenAI
+
+# 1. DB 연결
+graph = Neo4jGraph(url="bolt://localhost:7687", username="neo4j", password="password")
+
+# 2. 텍스트 문서 준비
+text = "이순신은 조선의 명장이다. 명량해전에서 큰 승리를 거두었다."
+docs = [Document(page_content=text)]
+
+# 3. LLM을 이용해 텍스트에서 노드/관계를 추출 (GraphDocument 형태)
+llm = ChatOpenAI(model="gpt-4o", temperature=0)
+transformer = LLMGraphTransformer(llm=llm)
+
+print("그래프 추출 중...")
+graph_documents = transformer.convert_to_graph_documents(docs)
+
+# 4. 🔥 핵심! 파이썬 객체를 Neo4j DB로 일괄 적재 🔥
+# 이 함수 한 줄로 CREATE, MERGE 등 복잡한 쿼리 없이 DB에 데이터가 저장됩니다.
+graph.add_graph_documents(
+    graph_documents, 
+    baseEntityLabel=True, 
+    include_source=True
+)
+
+print("DB 적재 완료! Neo4j Browser를 열어 확인해보세요!")
+# 이제 브라우저에서 MATCH (n) RETURN n 을 치면 이순신, 명량해전 노드가 보입니다.
+`}
+  showSolution={true}
+  readOnly={true}
+/>
+
+**파라미터 설명:**
+- `baseEntityLabel=True`: 모든 노드에 공통적으로 `__Entity__` 등의 기본 레이블을 추가하여 검색 효율을 높입니다.
+- `include_source=True`: 이 노드들이 원래 어떤 텍스트 문서(Chunk)에서 나왔는지 원본 문서 노드(Document Node)를 만들고 서로 연결해 줍니다. 역추적(RAG)을 위해 반드시 필요합니다.
+
+---
+
+이 문서를 통해 데이터베이스 준비부터 코드 연동, 그리고 실전 적재까지 GraphRAG를 위한 가장 중요한 기초 공사가 끝났습니다! 이제 좌측 메뉴를 통해 `GraphRAG 개요` 페이지로 돌아가 전체 파이프라인 구성을 살펴보세요.

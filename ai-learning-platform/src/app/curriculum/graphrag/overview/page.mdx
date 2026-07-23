@@ -1,0 +1,321 @@
+import { InteractiveEditor } from "@/components/interactive-editor";
+import { QuizModule } from "@/components/quiz-module";
+import { SummaryBox } from "@/components/summary-box";
+import { Accordion } from "@/components/accordion";
+import { Glossary } from "@/components/glossary";
+
+# 🕸️ 12장: GraphRAG와 지식 그래프 기반 검색
+
+전통적인 벡터 검색 기반의 RAG(Vector RAG)에서 한 단계 더 나아간 **GraphRAG**는, 문서에서 추출한 **엔티티(Entity)와 그 관계(Relationship)를 그래프 구조로 저장**하고 이를 기반으로 검색하는 차세대 RAG 패러다임입니다.
+
+이 장에서는 Vector RAG의 한계부터 시작하여 Neo4j 그래프 데이터베이스의 기초, Cypher 쿼리 문법, 그리고 LangChain을 활용한 Text2Cypher 및 지식 그래프 기반 검색까지 GraphRAG의 모든 것을 학습합니다.
+
+---
+
+## 📖 1. Vector RAG의 한계와 GraphRAG의 필요성
+
+RAG(Retrieval-Augmented Generation)는 질문에 관련된 문서를 VectorDB에서 찾아 LLM에 제공하는 기술입니다. 하지만 이 기본형인 **Vector RAG**는 치명적인 한계를 가집니다.
+
+### Vector RAG가 취약한 질문 유형
+> **"A 프로젝트에 참여한 직원들의 소속 부서 위치는 어디인가요?"**
+
+이 질문에 답하려면 **직원 → 프로젝트**, **직원 → 부서**, **부서 → 위치** 라는 **'관계'**를 따라가야 합니다. 하지만 Vector RAG는 단순히 텍스트 자체의 '의미적 유사도'만 계산하기 때문에 흩어져 있는 문서들의 연결 고리를 추론하지 못하고 엉뚱한 문서를 검색할 확률이 높습니다.
+
+<Accordion title="GraphRAG의 해결책: 지식 그래프 (Knowledge Graph)" defaultOpen={true}>
+
+**GraphRAG**는 이 문제를 해결하기 위해 문서를 단순히 임베딩 벡터로만 저장하지 않고, 텍스트 내에서 **'객체(Entity)'**와 **'관계(Relationship)'**를 추출하여 **지식 그래프**를 구축합니다.
+
+- **노드(Node)**: 사람, 장소, 회사 등의 객체
+- **엣지(Edge)**: 객체 간의 관계 (예: `[참여함]`, `[소속됨]`)
+
+이를 통해 "A가 B에 속하고 B는 C에 있다"는 논리적인 다단계 추론 탐색이 가능해집니다.
+
+</Accordion>
+
+---
+
+## 📖 2. Graph DB와 Neo4j 개요
+
+지식 그래프를 저장하고 조회하기 위해 고안된 데이터베이스가 바로 **Graph DB**입니다. 그 중에서도 **Neo4j**는 전 세계에서 가장 널리 사용되는 네이티브 그래프 데이터베이스입니다.
+
+### Graph DB의 3대 핵심 구성 요소
+1. **Node (노드)**: 그래프의 객체. 레이블(Label)을 가져 종류를 구분합니다. (예: `:Person`, `:Movie`)
+2. **Relationship (관계)**: 두 노드를 연결하는 엣지. 방향과 타입이 있습니다. (예: `[:ACTED_IN]`, `[:WORKS_AT]`)
+3. **Property (속성)**: 노드나 관계가 가지는 세부 정보 `Key-Value` 쌍. (예: `{name: "송강호", age: 50}`)
+
+### RDB vs VectorDB vs GraphDB 비교
+
+| 구분 | RDB (관계형 DB) | VectorDB | GraphDB |
+|------|-----|----------|---------|
+| **데이터 구조** | 테이블 (행·열) | 고차원 임베딩 벡터 | 노드(Node) & 엣지(Edge) |
+| **연결 방식** | JOIN | 연결 없음 | Relationship (방향성 엣지) |
+| **검색 강점** | 정형 데이터 필터링 | 의미 기반 코사인 유사도 검색 | **다단계 연결 추론 및 패턴 매칭** |
+
+---
+
+## 🛠️ 3. Neo4j 설치 및 파이썬 연결 가이드
+
+Neo4j를 사용하려면 클라우드 버전을 이용하거나 로컬에 설치할 수 있습니다. 실습에는 클라우드 무료 버전인 **AuraDB**를 추천합니다.
+
+<Accordion title="1️⃣ Neo4j 설치 방법 (AuraDB 클라우드 & Desktop)" defaultOpen={false}>
+
+**옵션 A: AuraDB Free (클라우드)**
+별도 설치 없이 브라우저에서 바로 사용할 수 있습니다.
+1. [Neo4j Console](https://console.neo4j.io) 접속 후 구글 계정 등으로 가입
+2. **New Instance** → **AuraDB Free** 선택
+3. 생성 시 발급되는 `Username` (기본 neo4j), `Password`, `URI` (예: neo4j+s://xxx.databases.neo4j.io) 를 반드시 복사해 둡니다.
+
+**옵션 B: Neo4j Desktop (로컬 설치형)**
+인터넷 없이 무제한으로 사용하고 싶을 때 적합합니다.
+1. [Neo4j Download](https://neo4j.com/download/) 에서 설치 파일 다운로드 및 실행
+2. **Projects** → **New Project** → **Add** → **Local DBMS** 로 새 DB 생성 및 시작
+
+</Accordion>
+
+<Accordion title="2️⃣ 파이썬(LangChain)에서 Neo4j 연결하기" defaultOpen={true}>
+
+파이썬 환경에서 Neo4j와 통신하려면 `langchain-neo4j` 패키지를 설치하고 `Neo4jGraph` 객체를 생성해야 합니다.
+
+\`\`\`bash
+pip install langchain-neo4j neo4j
+\`\`\`
+
+<InteractiveEditor
+  referenceCode={`from langchain_community.graphs import Neo4jGraph
+
+# 1. Neo4j 연결 정보 (AuraDB 또는 Desktop의 정보 입력)
+NEO4J_URI = "neo4j+s://xxxx.databases.neo4j.io"
+NEO4J_USERNAME = "neo4j"
+NEO4J_PASSWORD = "my-secret-password"
+
+# 2. Neo4jGraph 객체 생성하여 DB 연결
+graph = Neo4jGraph(
+    url=NEO4J_URI,
+    username=NEO4J_USERNAME,
+    password=NEO4J_PASSWORD
+)
+
+# 3. 간단한 Cypher 쿼리 실행 (DB 연동 테스트)
+result = graph.query("RETURN 'Hello, GraphRAG!' AS message")
+print(result)`}
+  showSolution={true}
+  readOnly={true}
+/>
+
+</Accordion>
+
+---
+
+## 💻 4. Cypher 쿼리 문법 기초
+
+Neo4j는 SQL 대신 **Cypher(사이퍼)**라는 직관적인 그래프 쿼리 언어를 사용합니다. 
+`()`는 노드를, `-[]->`는 관계를 나타내며 마치 **화살표 그림을 그리듯** 쿼리를 작성합니다.
+
+### 주요 Cypher 키워드
+- `MATCH`: 그래프에서 특정 패턴(노드/관계)을 검색합니다. (SQL의 SELECT/FROM과 유사)
+- `WHERE`: 검색 조건(필터링)을 지정합니다.
+- `RETURN`: 쿼리 결과를 반환합니다.
+- `CREATE`: 새로운 노드나 관계를 생성합니다.
+
+<InteractiveEditor
+  referenceCode={`// 1. 노드 생성 및 관계 맺기 (CREATE)
+CREATE (p:Person {name: '이순신', title: '충무공'})
+CREATE (e:Event {name: '명량해전', year: 1597})
+CREATE (p)-[:COMMANDED {role: '삼도수군통제사'}]->(e)
+
+// 2. 데이터 조회 (MATCH & RETURN)
+// '명량해전'을 지휘한(COMMANDED) 사람의 이름(name)을 찾아라!
+MATCH (p:Person)-[r:COMMANDED]->(e:Event {name: '명량해전'})
+RETURN p.name AS commander, e.year AS battle_year`}
+  showSolution={true}
+  readOnly={true}
+/>
+
+---
+
+## 🏗️ 5. GraphRAG를 위한 지식 그래프 구축 파이프라인
+
+LangChain을 사용하면 복잡한 텍스트 문서에서도 LLM을 통해 지식 그래프를 자동으로 구축할 수 있습니다.
+
+1. **문서 청킹(Chunking)**: 긴 문서를 처리하기 좋게 나눕니다.
+2. **LLMGraphTransformer 적용**: LangChain의 `LLMGraphTransformer` 모듈은 LLM에게 프롬프트를 보내어 텍스트 내의 **엔티티(Node)와 관계(Relationship)**를 자동으로 추출합니다.
+3. **Neo4j에 저장**: 추출된 노드와 엣지 객체들을 `Neo4jGraph.add_graph_documents()`를 통해 Neo4j 데이터베이스에 삽입합니다.
+
+---
+
+## 🤖 6. Text2Cypher 실습 (자연어를 쿼리로)
+
+GraphRAG의 꽃은 사용자의 일반적인 자연어 질문을 **LLM이 분석하여 GraphDB 전용 쿼리(Cypher)로 자동 변환**하고, 데이터베이스에서 정답을 찾아 응답하는 것입니다. 이를 **Text-to-Cypher**라고 합니다.
+
+LangChain에서는 `GraphCypherQAChain`이라는 강력한 도구를 제공합니다.
+
+<InteractiveEditor
+  referenceCode={`from langchain_community.graphs import Neo4jGraph
+from langchain_openai import ChatOpenAI
+from langchain.chains import GraphCypherQAChain
+
+# 1. Neo4j 그래프 DB 연결
+graph = Neo4jGraph(
+    url="bolt://localhost:7687", 
+    username="neo4j", 
+    password="password"
+)
+
+# 2. LLM 초기화 (GPT-4o 등)
+llm = ChatOpenAI(model="gpt-4o", temperature=0)
+
+# 3. Text2Cypher 체인 생성
+chain = GraphCypherQAChain.from_llm(
+    graph=graph, 
+    llm=llm, 
+    verbose=True, 
+    allow_dangerous_requests=True # 실제 DB 조회를 위한 권한
+)
+
+# 4. 자연어 질의 실행
+question = "이순신 장군이 지휘했던 전투의 연도와 이름들을 모두 알려줘."
+response = chain.invoke({"query": question})
+
+print("답변:", response['result'])`}
+  showSolution={true}
+  readOnly={true}
+/>
+
+이 체인은 내부적으로 다음과 같이 동작합니다:
+1. LLM이 Neo4j DB의 스키마 구조를 읽어들입니다.
+2. 질문("이순신 장군이 지휘했던 전투...")을 읽고 적합한 `Cypher` 쿼리를 자동 생성합니다.
+3. 생성된 Cypher 쿼리를 Neo4j DB에 실행하여 결과를 가져옵니다.
+4. 검색된 결과를 바탕으로 LLM이 자연스러운 답변 문자열로 변환합니다.
+
+---
+
+## ⚡ 7. 핵심 요약 (Summary)
+
+<SummaryBox 
+  title="GraphRAG 핵심 요약"
+  points={[
+    "**GraphRAG의 필요성**: Vector RAG는 단순 코사인 유사도에 의존하여 복잡한 '관계 추론' 질문에 취약합니다. 지식 그래프는 정보 간의 관계를 명시적으로 저장하여 이를 극복합니다.",
+    "**Neo4j와 Graph DB**: 노드(Node), 관계(Relationship), 속성(Property)으로 이루어지며 연결 탐색에 압도적인 성능을 발휘합니다.",
+    "**Cypher**: `(Node)-[Relationship]->(Node)` 화살표 형태의 직관적인 그래프 질의 언어입니다.",
+    "**Text2Cypher**: LangChain의 `GraphCypherQAChain`을 활용하면, 사용자의 자연어 질문을 Cypher 쿼리로 자동 변환하여 GraphDB를 질의할 수 있습니다."
+  ]}
+/>
+
+
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "Graph DB를 활용하여 지식 그래프를 검색할 때 사용하는 직관적인 쿼리 언어로, Neo4j에서 기본적으로 채택하고 있는 이 언어의 이름은 무엇인가요?",
+      options: [
+        "SQL (Structured Query Language)",
+        "GraphQL",
+        "Cypher",
+        "SPARQL"
+      ],
+      correctAnswer: "Cypher",
+      explanation: "Neo4j는 SQL을 사용하지 않고, 괄호()와 화살표->를 이용해 직관적으로 노드와 관계 패턴을 그리는 'Cypher'라는 쿼리 언어를 사용합니다."
+    },
+    {
+      question: "Vector RAG와 비교할 때 GraphRAG가 가지는 가장 큰 장점은 무엇인가요?",
+      options: [
+        "단순 키워드 기반의 빠른 검색 속도",
+        "이미지와 영상 등 멀티모달 데이터 처리 능력",
+        "정보 간의 관계(Relationship)를 명시적으로 추론하여 다단계 질문에 강함",
+        "텍스트 임베딩 모델의 성능 극대화"
+      ],
+      correctAnswer: "정보 간의 관계(Relationship)를 명시적으로 추론하여 다단계 질문에 강함",
+      explanation: "Vector RAG는 텍스트의 의미적(코사인) 유사도만 의존하여 복잡한 연결 고리 추론이 어렵지만, GraphRAG는 엔티티 간의 명시적 관계를 따라가며 정확한 답변을 찾아낼 수 있습니다."
+    },
+    {
+      question: "일반 텍스트 문서에서 자동으로 노드(Node)와 관계(Relationship)를 추출하여 Graph Document로 변환해 주는 LangChain의 클래스는 무엇인가요?",
+      options: [
+        "GraphCypherQAChain",
+        "LLMGraphTransformer",
+        "Neo4jVector",
+        "TextToNodeParser"
+      ],
+      correctAnswer: "LLMGraphTransformer",
+      explanation: "LangChain의 LLMGraphTransformer는 강력한 LLM을 사용하여 자연어 텍스트에서 주어, 동사, 목적어 등의 관계를 추출하여 GraphDocument 객체로 변환해 줍니다."
+    },
+    {
+      question: "Neo4j에서 노드(Node) 간의 관계(Relationship)를 생성할 때 반드시 포함되어야 하는 속성은 무엇인가요?",
+      options: [
+        "방향성 (Direction)",
+        "무게 (Weight)",
+        "타임스탬프 (Timestamp)",
+        "색상 (Color)"
+      ],
+      correctAnswer: "방향성 (Direction)",
+      explanation: "Neo4j의 모든 관계(Relationship)는 반드시 시작 노드에서 끝 노드를 향하는 단방향 또는 양방향의 '방향성'을 가져야 합니다."
+    },
+    {
+      question: "사용자의 자연어 질문을 입력받아 LLM이 자동으로 알맞은 Cypher 쿼리를 작성하고, Graph DB에 질의한 뒤 결과를 반환하는 LangChain 컴포넌트는 무엇인가요?",
+      options: [
+        "GraphCypherQAChain",
+        "SQLDatabaseChain",
+        "ConversationalRetrievalChain",
+        "Neo4jGraphTransformer"
+      ],
+      correctAnswer: "GraphCypherQAChain",
+      explanation: "GraphCypherQAChain은 Text-to-Cypher 기능을 수행하여, 사용자가 Cypher 문법을 몰라도 자연어로 GraphDB를 검색할 수 있게 해줍니다."
+    },
+    {
+      question: "Neo4j 브라우저에서 현재 데이터베이스에 존재하는 모든 노드를 50개만 제한하여 확인하고 싶을 때 사용하는 올바른 Cypher 쿼리는 무엇인가요?",
+      options: [
+        "SELECT * FROM nodes LIMIT 50",
+        "MATCH (n) RETURN n LIMIT 50",
+        "FIND (all) RETURN 50",
+        "GET (n) SHOW 50"
+      ],
+      correctAnswer: "MATCH (n) RETURN n LIMIT 50",
+      explanation: "Cypher에서 데이터를 조회할 때는 MATCH 절을 사용하며, (n)은 임의의 노드를 의미합니다. RETURN n으로 반환하고 LIMIT 50으로 개수를 제한합니다."
+    },
+    {
+      question: "LLMGraphTransformer가 문서를 처리할 때 `allowed_nodes`와 `allowed_relationships` 파라미터를 지정하는 이유는 무엇인가요?",
+      options: [
+        "LLM이 임의로 너무 다양하고 불규칙한 레이블을 생성하는 것을 막고 스키마를 고정하기 위해",
+        "처리 속도를 높이고 API 비용을 줄이기 위해",
+        "데이터베이스의 보안을 강화하기 위해",
+        "노드에 색상을 입히기 위해"
+      ],
+      correctAnswer: "LLM이 임의로 너무 다양하고 불규칙한 레이블을 생성하는 것을 막고 스키마를 고정하기 위해",
+      explanation: "LLM에 제한을 두지 않으면 Person, Human, User 등 유사한 엔티티를 각각 다르게 생성하여 그래프가 파편화됩니다. 이를 방지하기 위해 추출할 스키마를 강제합니다."
+    },
+    {
+      question: "LangChain과 Neo4j를 연동할 때 사용하는 Python 객체로, DB와 연결하고 쿼리를 실행할 수 있도록 돕는 클래스는 무엇인가요?",
+      options: [
+        "Neo4jDriver",
+        "Neo4jGraph",
+        "GraphDatabase",
+        "AuraConnection"
+      ],
+      correctAnswer: "Neo4jGraph",
+      explanation: "langchain-neo4j 패키지에서 제공하는 Neo4jGraph 클래스를 통해 URI, Username, Password를 입력하고 DB와 통신할 수 있습니다."
+    },
+    {
+      question: "추출된 GraphDocument 리스트를 파이썬 코드 상에서 Neo4j 데이터베이스에 일괄 적재(Insert)할 때 사용하는 Neo4jGraph의 메서드는 무엇인가요?",
+      options: [
+        "save_to_db()",
+        "execute_query()",
+        "add_graph_documents()",
+        "insert_nodes_and_edges()"
+      ],
+      correctAnswer: "add_graph_documents()",
+      explanation: "add_graph_documents() 메서드는 파이썬 객체인 GraphDocument 리스트를 받아 한 번에 Neo4j DB로 밀어넣어 주는 핵심 함수입니다."
+    },
+    {
+      question: "Neo4j에서 데이터를 완벽하게 초기화(모든 노드 및 관계 삭제)하기 위해 사용하는 Cypher 명령어는 무엇인가요? (경고: 실무에서 주의 필요)",
+      options: [
+        "DROP DATABASE",
+        "DELETE ALL NODES",
+        "MATCH (n) DETACH DELETE n",
+        "REMOVE (n) CASCADE"
+      ],
+      correctAnswer: "MATCH (n) DETACH DELETE n",
+      explanation: "DETACH DELETE를 사용하면 특정 노드에 연결된 관계(Relationship)까지 먼저 끊어낸 뒤 노드를 안전하게 삭제합니다."
+    }
+  ]}
+/>

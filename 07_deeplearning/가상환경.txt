@@ -1,0 +1,19 @@
+uv venv .venv --python=3.13
+
+.venv\Scripts\activate
+
+명령 팔레트: control + shift + p
+파이썬 인터프리터를 가상환경으로 변경
+
+주피터 노트북에서 "커널선택" 후 생성한 가상환경을 선택한다.
+
+uv pip install torch torchvision
+
+uv pip install ipykernel pandas matplotlib
+
+
+폴더  .venv -> Lib \site-packages -> 폴더 mpl-data -> matplotlibrc -> 
+axes.unicode_minus: False  # use Unicode for the minus symbol rather than hyphen.  See
+418번째 줄 위에 # axex.unicode_minus: False 주석처리를 풀고 #을 삭제 하면 된다.
+
+# 주석을 풀어주는 이유는 아스키코드 "-'" 기호를 쓴다는 의미이다.

@@ -1,0 +1,1 @@
+export default function Page() { return <div style={{padding: '2rem'}}><h1>군집화 (Clustering) (준비 중인 학습)</h1></div>; }

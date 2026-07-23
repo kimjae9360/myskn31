@@ -1,0 +1,275 @@
+import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Glossary } from '@/components/glossary';
+
+# Attention mechanism
+
+- Seq2Seq 모델의 문제점
+    - Seq2Seq 모델은 Encoder에서 입력 시퀀스에 대한 특성을 **하나의 고정된 context vector**에 압축하여 Decoder로 전달 한다. Decoder는 이 context vector를 이용해서 출력 시퀀스를 만든다.
+    1. 고정된 크기의 하나의 vector에 모든 입력 시퀀스의 정보를 넣다보니 정보 손실이 발생한다.
+    2. Decoder에서는 동일한 context vector를 기반으로 출력 시퀀스를 생성한다. 그러나 각 생성 토큰마다 입력 시퀀스에서 참조해야 할 중요도가 다를 수 있다. seq2seq는 encoder의 마지막 hidden state를 context로 받은 뒤 그것을 이용해 모든 출력 단어들을 생성하므로 그 중요도에 대한 반영이 안된다.
+
+## Attention Mechanism 아이디어
+-  Decoder에서 출력 단어를 예측하는 매 시점(time step)마다, Encoder의 입력 문장(context vector)을 다시 참고 하자는 것. 이때 전체 입력 문장의 단어들을 동일한 비율로 참고하는 것이 아니라, Decoder가 해당 시점(time step)에서 예측해야할 단어와 연관이 있는 입력 부분을 좀 더 집중(attention)해서 참고 할 수 있도록 하자는 것이 기본 아이디어이다.
+- 다양한 Attention 종류들이 있다.
+    -  Decoder에서 출력 단어를 예측하는 매 시점(time step)마다 Encoder의 입력 문장의 어느 부분에 더 집중(attention) 할지를 계산하는 방식에 따라 다양한 attention 기법이 있다.
+    -  `dot attention - Luong`, `scaled dot attention - Vaswani`, `general  attention - Luong`, `concat  attention - Bahdanau` 등이 있다.
+
+# Data Loading
+
+<InteractiveEditor 
+  referenceCode={"import os\nimport pandas as pd\nimport requests\n\nos.makedirs(\"data\", exist_ok=True)\nurl = \"https://raw.githubusercontent.com/songys/Chatbot_data/refs/heads/master/ChatbotData.csv\"\nres = requests.get(url)\nif res.status_code == 200:\n    with open(\"data/chatbot_data.csv\", \"wt\", encoding=\"utf-8\") as fw:\n        fw.write(res.text)\nelse:\n    print(f\"불러오지 못함: {url}\")"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"df = pd.read_csv('data/chatbot_data.csv')\ndf.drop(columns='label', inplace=True)\ndf.head()"}
+  expectedOutput={"                 Q            A\n0           12시 땡!   하루가 또 가네요.\n1      1지망 학교 떨어졌어    위로해 드립니다.\n2     3박4일 놀러가고 싶다  여행은 언제나 좋죠.\n3  3박4일 정도 놀러가고 싶다  여행은 언제나 좋죠.\n4          PPL 심하네   눈살이 찌푸려지죠."}
+  whyMessage=""
+/>
+
+# 토큰화
+
+<InteractiveEditor 
+  referenceCode={"question_texts = df['Q']\nanswer_texts = df['A']\nall_texts = list(question_texts + \" \"+answer_texts)\nlen(question_texts), len(answer_texts), len(all_texts)"}
+  expectedOutput={"(11823, 11823, 11823)"}
+  whyMessage=""
+/>
+
+## Tokenizer 학습
+
+<InteractiveEditor 
+  referenceCode={"from tokenizers import Tokenizer\nfrom tokenizers.models import BPE\nfrom tokenizers.pre_tokenizers import Whitespace\nfrom tokenizers.trainers import BpeTrainer\n\nvocab_size = 30_000\nmin_frequency = 2\n\ntokenizer = Tokenizer(BPE(unk_token=\"[UNK]\"))\ntokenizer.pre_tokenizer = Whitespace()\ntrainer = BpeTrainer(\n    vocab_size=vocab_size,\n    min_frequency=min_frequency,\n    continuing_subword_prefix='##',\n    special_tokens=[\"[PAD]\", \"[UNK]\", \"[SOS]\", \"[EOS]\"]\n    # [SOS]: 문장의 시작을 의미하는 토큰. [EOS]: 문장이 끝난 것을 표시.\n)\n\ntokenizer.train_from_iterator(all_texts, trainer=trainer)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"print(\"총 어휘수:\", tokenizer.get_vocab_size())"}
+  expectedOutput={"총 어휘수: 15583\n"}
+  whyMessage=""
+/>
+
+## 저장
+
+<InteractiveEditor 
+  referenceCode={"# os.path.join(\"a\", \"b\", \"c\")"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"dir_path = \"saved_models/chatbot_attn\"\nos.makedirs(dir_path, exist_ok=True)\nvocab_path = os.path.join(dir_path, \"chatbot_attn_bpe.json\")\ntokenizer.save(vocab_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+# Dataset 생성
+- 한문장 단위로 학습시킬 것이므로 DataLoader를 생성하지 않고 Dataset에서 index로 조회한 질문-답변을 학습시킨다.
+
+<InteractiveEditor 
+  referenceCode={"import random\nimport os\nimport time\nimport numpy as np\nimport torch\nimport torch.nn as nn\nfrom torch.utils.data import Dataset\n\ndevice = \"cuda\" if torch.cuda.is_available() else \"cpu\"\ndevice"}
+  expectedOutput={"'cpu'"}
+  whyMessage=""
+/>
+
+### Dataset 클래스 정의
+
+<InteractiveEditor 
+  referenceCode={"class ChatbotDataset(Dataset):\n\n    \"\"\"\n    Attribute\n        max_length\n        tokenizer: Tokenizer\n        vocab_size: int - Tokenizer에 등록된 총 어휘수\n        SOS: int - [SOS] 문장의 시작 토큰 id\n        EOS: int = [EOS] 문장의 끝 토큰 id\n        question_squences: list - 모든 질문 str을 token_id_list(token sequence) 로 변환하여 저장한 list\n        answser_sequences: list - 모든 답변 str을 token_id_list(token sequence) 로 변환하여 저장한 list.\n    \"\"\"\n    def __init__(self, question_texts, answer_texts, tokenizer, min_length=2, max_length=20):\n        \"\"\"\n        question_texts: list[str] - 질문 texts 목록. 리스트에 질문들을 담아서 받는다. [\"질문1\", \"질문2\", ...]\n        answer_texts: list[str] - 답 texts 목록. 리스트에 답변들을 담아서 받는다.     [\"답1\",   \"답2\",   ...]\n        tokenizer: Tokenizer\n        min_length=2: int - 최소 토큰 개수. 질문과 답변의 token수가 min_length 이상인 것만 학습한다.\n        max_length=20:int 개별 댓글의 token 개수. 모든 댓글의 토큰수를 max_length에 맞춘다.\n        \"\"\"\n        self.min_length = min_length\n        self.max_length = max_length\n        self.tokenizer = tokenizer\n\n        self.vocab_size = tokenizer.get_vocab_size()\n        self.SOS = self.tokenizer.token_to_id('[SOS]')\n        self.EOS = self.tokenizer.token_to_id('[EOS]')\n\n        self.question_sequences = []\n        self.answer_sequences = []\n        for q, a in zip(question_texts, answer_texts): # (질문1, 답변1)\n            q_token = self.__process_sequence(q)\n            a_token = self.__process_sequence(a)\n            \n            # 질문과 답변의 length가 min_length보다 커야 저장.\n            if len(q_token) > min_length and len(a_token) > min_length:\n                self.question_sequences.append(q_token)\n                self.answer_sequences.append(a_token)\n\n    def __add_special_tokens(self, token_sequence):\n        \"\"\"\n        질문/답변 토큰 리스트 맨 뒤에 문장의 끝을 표시하는 [EOS] 토큰 추가.\n        [EOS] Token을 붙이고 max_length 보다 토큰수가 많으면 안된다.\n        Args:\n            token_sequence (list[int]) - EOS 토큰을 추가할 문서 token id sequence\n        \"\"\"\n\n        # max_length - 1개 조회 후 [EOS] 토큰을 마지막에 추가. 총개수를 max_length에 맞춘다.\n        token_id_list = token_sequence[:self.max_length-1]\n        token_id_list.append(self.EOS)\n\n        return token_id_list\n\n    def __process_sequence(self, text):\n        \"\"\"\n        한 문장 string을 받아서 encoding 한 뒤 [EOS] token을 추가한 token_id 리스트(list)를 생성 해서 반환한다.\n        Args:\n            text (str) - token id 리스트로 변환할 대상 String.\n        \"\"\"\n\n        encode = self.tokenizer.encode(text)\n        token_ids = self.__add_special_tokens(encode.ids) # [200, 1100, 238, ..., EOS]\n        return token_ids\n\n    def __len__(self):\n        \n        return len(self.question_sequences)\n\n    def __getitem__(self, index):\n\n        q = torch.tensor(self.question_sequences[index], dtype=torch.int64).unsqueeze(1)\n        a = torch.tensor(self.answer_sequences[index], dtype=torch.int64).unsqueeze(1)\n        return q, a"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+### Dataset 객체 생성
+
+<InteractiveEditor 
+  referenceCode={"MAX_LENGTH = 26 \nMIN_LENGTH = 2\ndataset = ChatbotDataset(question_texts, answer_texts, tokenizer, MIN_LENGTH, MAX_LENGTH)\nprint(len(dataset))"}
+  expectedOutput={"11611\n"}
+  whyMessage=""
+/>
+
+# 모델
+
+## Encoder
+- seq2seq 모델과 동일 한 구조
+    - 이전 코드(seq2seq)와 비교해서 forward()에서 입력 처리는 token 하나씩 하나씩 처리한다.
+
+![encoder](figures/attn_encoder-network_graph.png)
+
+<InteractiveEditor 
+  referenceCode={"class Encoder(nn.Module):\n\n    def __init__(self, vocab_size, hidden_size, embedding_dim, num_layers):\n        \"\"\"\n        Args:\n            vocab_size: int - 총 어휘수\n            hidden_size: int - GRU의 hidden size\n            embedding_dim: int - Embedding vector의 차원수\n            num_layers: int - GRU의 layer수\n        \"\"\"\n        super().__init__()\n        self.vocab_size = vocab_size\n        self.hidden_size = hidden_size\n        \n        self.embedding = nn.Embedding(vocab_size, embedding_dim)\n        \n        self.gru = nn.GRU(\n            input_size=embedding_dim, hidden_size=hidden_size, num_layers=num_layers\n        )\n\n    def forward(self, x, hidden):\n        \"\"\"\n        질문의 token한개의 토큰 id를 입력받아 hidden state를 출력\n\n        Args:\n            x: 한개 토큰. shape-[1]\n            hidden: hidden state (이전 처리결과). shape: [1, 1, hidden_size]\n        Returns:\n            tuple: (output, hidden) - output: [1, 1, hidden_size],  hidden: [1, 1, hidden_size]\n        \"\"\"\n        \n        embedded = self.embedding(x).unsqueeze(0) # (1: batch, embedding_dim)-> (1: batch, 1:seq_len, embedding_dim)\n        out, hidden = self.gru(embedded, hidden)\n\n        return out, hidden\n\n    def init_hidden(self, device):\n        \"\"\"\n        처음 timestep에서 입력할 hidden_state.\n        값: 0\n        shape: (Bidirectional(1) x number of layers(1), batch_size: 1, hidden_size)\n        \"\"\"\n        \n        return torch.zeros(1, 1, self.hidden_size, device=device)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+## Attention 적용 Decoder
+![seq2seq attention outline](figures/attn_seq2seq_attention_outline.png)
+
+- Attention은 Decoder 네트워크가 순차적으로 다음 단어를 생성하는 자기 출력의 모든 단계에서 인코더 출력 중 연관있는 부분에 **집중(attention)** 할 수 있게 한다.
+- 다양한 어텐션 기법중에 **Luong attention** 방법은 다음과 같다.
+  
+![attention decoder](figures/attn_decoder-network_graph.png)
+
+### Attention Weight
+- Decoder가 현재 timestep의 단어(token)을 생성할 때 Encoder의 output 들 중 어떤 단어에 좀더 집중해야 하는지 계산하기 위한 가중치값.
+  
+![Attention Weight](figures/attn_attention_weight.png)
+
+### Attention Value
+- Decoder에서 현재 timestep의 단어를 추출할 때 사용할 Context Vector.
+    - Encoder의 output 들에 Attention Weight를 곱한다.
+    - Attention Value는 Decoder에서 단어를 생성할 때 encoder output의 어떤 단어에 더 집중하고 덜 집중할지를 가지는 값이다.
+
+![attention value](figures/attn_attention_value.png)
+
+### Feature Extraction
+- Decoder의 embedding vector와 Attention Value 를 합쳐 RNN(GRU)의 입력을 만든다.
+    - **단어를 생성하기 위해 이전 timestep에서 추론한 단어(현재 timestep의 input)** 와 **Encoder output에 attention이 적용된 값** 이 둘을 합쳐 입력한다.
+    - 이 값을 Linear Layer함수+ReLU를 이용해 RNN input_size에 맞춰 준다. (어떻게 input_size에 맞출지도 학습시키기 위해 Linear Layer이용)
+
+![rnn](figures/att_attention_combine.png)
+
+### 단어 예측(생성)
+- RNN에서 찾은 Feature를 총 단어개수의 units을 출력하는 Linear에 입력해 **다음 단어를 추론한다.**
+- 추론한 단어는 다음 timestep의 입력($X_t$)으로 RNN의 hidden은 다음 timestep 의 hidden state ($h_&#123;t-1&#125;$) 로 입력된다.
+
+
+<InteractiveEditor 
+  referenceCode={"class AttentionDecoder(nn.Module):\n\n    def __init__(self, vocab_size, hidden_size, embedding_dim, dropout_p, max_length):\n       \n        super().__init__()\n        self.vocab_size = vocab_size # 총어휘수\n        self.hidden_size = hidden_size # GRU의 hidden size\n        self.max_length = max_length # Encoder가 처리한 질문의 토큰수(인코더의 max_length)\n\n        self.embedding = nn.Embedding(vocab_size, embedding_dim)\n\n        # Attention Weight를 계산할 때 사용할 linear\n        # input 크기: hidden_size(GRU의 hidden size)개수 + embedding vector 개수\n        # output 크기: max_length - Encoder의 토큰 개수(Encoder의 각 토큰별 attention value(비율값)\n        self.attn = nn.Linear(hidden_size+embedding_dim, max_length)\n        # 가정: hidden_state: 200, embedding_dim: 100, max_length: 26\n        # hidden_state와 embedding vector를 합친다. (1, 200+100)\n        # (1, 200+100) ==attn=> (1, 26) =Softmax=> (1, 26): Attention Weight\n\n        # attention value: attention weight @ Encoder의 hidden state들\n        ## (1, 26) @ (26: 토큰수, 200:hidden_size) = (1, 200): Attention Value\n\n\n\n        self.attn_combine = nn.Linear(embedding_dim+hidden_size, hidden_size)\n\n        self.dropout = nn.Dropout(dropout_p)\n        self.gru = nn.GRU(hidden_size, hidden_size)\n\n        self.classifier = nn.Linear(hidden_size, vocab_size)\n\n    def forward(self, x, hidden, encoder_outputs):\n        \"\"\"\n        Args:\n            x: 현재 timestep의 입력 토큰(단어) id\n            hidden: 이전 timestep 처리결과 hidden state\n            encoder_outputs: Encoder output들.\n            \n        Returns:\n            tuple: (output, hidden, attention_weight)\n                output: 단어별 다음 단어일 확률.  shape: [vocab_size]\n                hidden: hidden_state. shape: [1, 1, hidden_size]\n                atttention_weight: Encoder output 중 어느 단어에 집중해야하는 지 가중치값. shape: [1, max_length]\n\n        현재 timestep 입력과 이전 timestep 처리결과를 기준으로 encoder_output와 계산해서  encoder_output에서 집중(attention)해야할 attention value를 계산한다.\n        attention value와 현재 timestep 입력을 기준으로 단어를 추론(생성) 한다.\n        \"\"\"\n\n        embedding = self.embedding(x).unsqueeze(0)\n        embedding = self.dropout(embedding)\n\n        attn_in = torch.concat((embedding[0], hidden[0]), dim=1)\n        attn_score = self.attn(attn_in)\n\n        attn_weight = nn.Softmax(dim=-1)(attn_score)\n\n        attn_value = torch.bmm(\n            attn_weight.unsqueeze(0),\n            encoder_outputs.unsqueeze(0),\n        )\n        \n        attn_combine_in = torch.concat(\n            [attn_value[0], embedding[0]], \n            dim=1\n        )\n        gru_in = self.attn_combine(attn_combine_in)\n        gru_in = gru_in.unsqueeze(0)\n        gru_in = nn.ReLU()(gru_in)\n        \n        out, hidden_state = self.gru(gru_in, hidden)\n\n        last_out = self.classifier(out[0])\n        \n        return last_out[0], hidden_state, attn_weight\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+# Training
+
+<InteractiveEditor 
+  referenceCode={"SOS_TOKEN = dataset.tokenizer.token_to_id(\"[SOS]\")\nEOS_TOKEN = dataset.tokenizer.token_to_id(\"[EOS]\")\nprint(SOS_TOKEN, EOS_TOKEN)"}
+  expectedOutput={"2 3\n"}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 한개 question-answer 쌍을 받아서 학습\ndef train(\n        input_tensor,   # 질문(question) 1개\n        target_tensor,  # 답변(answer) 1개\n        encoder,    # Encoder 모델객체\n        decoder,    # Decoder 모델객체\n        encoder_optimizer,  # Encoder와 Decoder를 각각 학습시킬 것. -> 옵티마이저도 각각 필요.\n        decoder_optimizer,\n        loss_fn,    # Loss함수 - CorssEntropyLoss\n        device,\n        max_length,\n        teacher_forcing_ratio=0.9): # teacher forcing 적용 환율\n\n\n    input_tensor, target_tensor = input_tensor.to(device), target_tensor.to(device)\n    loss = 0.0 # loss값 저장할 변수.\n\n    # Encoder/Decoder의 파라미터의 grad값 초기화\n    encoder_optimizer.zero_grad()\n    decoder_optimizer.zero_grad()\n\n    # Encoder 처리\n    ## Encoder 첫 timestep에 들어갈 hidden state 조회 (0.0으로 구성)\n    encoder_hidden = encoder.init_hidden(device)\n\n    # 질문/답변의 length(토큰수)를 조회 (모든 Q/A 문서들의 토큰 수는 다르다. 최대 max_length)\n    input_length = input_tensor.shape[0]\n    output_length = target_tensor.shape[0]\n\n    # encoder hidden state들을 저장할 tensor를 정의\n    encoder_outputs = torch.zeros(max_length, encoder.hidden_size, device=device)\n    for e_idx in range(input_length):\n        # encoder_out: hidden state => encoder_outputs에 저장\n        # encoder_hidden: 다음 timestep 처리할 때 전달.\n        encoder_out, encoder_hidden = encoder(input_tensor[e_idx], encoder_hidden)\n        encoder_outputs[e_idx] = encoder_out\n\n    ############ Decoder 처리\n    # Decoder 첫 time step의 입력/hidden state 값 생성\n    decoder_input = torch.tensor([SOS_TOKEN], device=device)\n    decoder_hidden = encoder_hidden\n    \n    # teacher_forcing 여부\n    teacher_forcing = True if teacher_forcing_ratio > random.random() else False\n\n    for d_idx in range(output_length):\n        # 반환값: decoder_output - 다음 단어 예측값(단어별 다음 단어일 확률)\n        #         decoder_hidden - hidden state\n        #         atten_weight - 계산된 attention weight\n        decoder_out, decoder_hidden, attn_weight = decoder(decoder_input,\n                                                           decoder_hidden, # 지금까지의 hidden state(장기기억)\n                                                           encoder_outputs) # Encocder의 모든 토클들의 hidden state\n        \n        loss += loss_fn(decoder_out.unsqueeze(0), target_tensor[d_idx])\n\n        if teacher_forcing:\n            decoder_input = target_tensor[d_idx]\n        else:\n            output_token = decoder_out.argmax(dim=-1).unsqueeze(0)\n            decoder_input = output_token.detach() # Tensor.detach(): gradient 계산그래프에서 제외.\n\n        teacher_forcing_ratio *= 0.99\n\n        if decoder_input == EOS_TOKEN:\n            break\n    \n    # 순전파가 완료 (질문 -> 답변) ==> 역전파 gradient 계산->파라미터 업데이트\n    loss.backward()\n    encoder_optimizer.step()\n    decoder_optimizer.step()\n\n    # loss 평균 반환\n    return loss.item() / output_length\n\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"def train_iterations(\n        encoder, decoder, \n        n_iters, # 학습 반복 횟수\n        dataset, # 학습시킬 Dataset (n_iters 개수만큼 학습.) \n        device, \n        log_interval=1000, # 몇번에 한 번씩 학습 log를 출력할지 간격\n        learning_rate=0.001):\n        \n        # encoder/decoder 모델을 train 모드로 변환\n        encoder.train()\n        decoder.train()\n        print_loss = 0.0\n\n        # 옵티마이저 생성\n        encoder_optimizer = torch.optim.Adam(encoder.parameters(), lr=learning_rate)\n        decoder_optimizer = torch.optim.Adam(decoder.parameters(), lr=learning_rate)\n        \n        #loss 함수\n        loss_fn = nn.CrossEntropyLoss()\n\n        # 학습 시킬 데이터를 sampling\n        data_length = len(dataset)\n        # Dataset에서 학습할 데이터들을 추출(index는 random하게 선택)\n        train_data = [dataset[random.randint(0, data_length-1)] for i in range(n_iters)]\n\n        # 학습-train\n        s = time.time()\n        for idx in range(n_iters):\n            input_tensor, target_tensor = train_data[idx]\n            loss = train(input_tensor, target_tensor, encoder, decoder,\n                         encoder_optimizer, decoder_optimizer, loss_fn,\n                         device, max_length=MAX_LENGTH\n                        )\n            print_loss += loss\n            if (idx+1) % log_interval == 0:\n                print(f\"{idx+1}개 QA상 학습: loss - {print_loss/log_interval:.5f}\")\n                print_loss = 0.0\n\n        e = time.time()\n        print(f'학습에 걸린 시간: {e-s}초')\n"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"VOCAB_SIZE = tokenizer.get_vocab_size()\nHIDDEN_SIZE = 200\nEMBEDDING_DIM = 256\nDROPOUT_P = 0.2\nMAX_LENGTH = 20\n\nencoder = Encoder(VOCAB_SIZE, HIDDEN_SIZE, EMBEDDING_DIM, 1)\ndecoder = AttentionDecoder(VOCAB_SIZE, HIDDEN_SIZE, EMBEDDING_DIM, DROPOUT_P, MAX_LENGTH)\n\nencoder = encoder.to(device)\ndecoder = decoder.to(device)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"n_iters = 1\nlog_interval = 5000\ntrain_iterations(encoder, decoder, n_iters, dataset, device, log_interval)"}
+  expectedOutput={"학습에 걸린 시간: 0.20266294479370117초\n"}
+  whyMessage=""
+/>
+
+## Model 생성, 학습
+
+## 저장
+
+<InteractiveEditor 
+  referenceCode={"#토크나이저, 인코더, 디코더 저장\nroot_path = \"saved_models/chatbot_attn\"\nos.makedirs(root_path,  exist_ok=True)\n\ntokenizer_path = os.path.join(root_path, \"tokenizer.json\")\nencoder_path = os.path.join(root_path, \"encoder_model.pt\")\ndecoder_path = os.path.join(root_path, \"decoder_model.pt\")\n\ntokenizer.save(tokenizer_path)\ntorch.save(encoder, encoder_path)\ntorch.save(decoder, decoder_path)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+## 검증
+
+<InteractiveEditor 
+  referenceCode={"root_path = \"saved_models/chatbot_attn\"\nos.makedirs(root_path,  exist_ok=True)\n\ntokenizer_path = os.path.join(root_path, \"tokenizer.json\")\nencoder_path = os.path.join(root_path, \"encoder_model.pt\")\ndecoder_path = os.path.join(root_path, \"decoder_model.pt\")"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"# 저장된 모델 Load\ntokenizer = Tokenizer.from_file(tokenizer_path)\nencoder = torch.load(encoder_path, weights_only=False, map_location=device)\ndecoder = torch.load(decoder_path, weights_only=False, map_location=device)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"SOS_TOKEN = tokenizer.token_to_id('[SOS]')\nEOS_TOKEN = tokenizer.token_to_id('[EOS]')\ndef evaluate(encoder, decoder, input_tensor, dataset, device, max_length):\n    encoder.eval()\n    decoder.eval()\n    with torch.no_grad():\n        input_length = input_tensor.shape[0]\n        encoder_hidden = encoder.init_hidden(device)\n\n        # encoder의 hidden state들을 모을 텐서 생성\n        encoder_outputs = torch.zeros(max_length, encoder.hidden_size, device=device)\n\n        # encoder 실행\n        for e_index in range(input_length):\n            encoder_output, encoder_hidden = encoder(input_tensor[e_index], encoder_hidden)\n            encoder_outputs[e_index] = encoder_output[0, 0]\n\n        # decoder 실행\n        decoder_input = torch.tensor([SOS_TOKEN], device=device)\n        decoder_hidden = encoder_hidden\n\n        # 결과를 저장할 리스트\n        decoded_words = []\n        decoder_attn_weights = []\n\n        for d_index in range(max_length):\n            decoder_output, decoder_hidden, attn_weight = decoder(decoder_input,\n                                                                  decoder_hidden,\n                                                                  encoder_outputs)\n            decoder_attn_weights.append(attn_weight.data)\n\n            topv, topi  = decoder_output.data.topk(1)\n\n            if topi.item() == EOS_TOKEN:\n                decoded_words.append('[EOS]')\n                break\n            else:\n                decoded_words.append(dataset.tokenizer.id_to_token(topi.item()))\n            decoder_input = topi.detach()\n\n    return decoded_words, decoder_attn_weights"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"def handle_special_tokens(decoded_string):\n    \"\"\"\n    Subword 처리\n    subword는 단어의 시작으로 쓰인 것과 중간 부분(연결)에 사용된 두가지 subword가 있다.  연결 subword는 `#`과 같은 특수문자로 시작 한다.\n    tokenizer.decode() 결과 문자열은 subword의 특수문자('##')을 처리하지 않는다. 이것을 처리하는 함수\n    ex) \"이 기회 ##는 내 ##꺼 #야\" ==> \"이 기회는 내꺼야\"\n\n    Parameter\n        decoded_string: str - Tokenizer가 decode한 중간 subword의 특수문자 처리가 안된 문자열.\n    Return\n        str: subword 특수문자 처리한 문자열\n    \"\"\"\n\n    tokens = decoded_string.split()\n    new_tokens = []\n    for token in tokens:\n        if token.startswith(\"##\"):\n            if new_tokens:\n                \n                new_tokens[-1] += token[2:]\n            else:\n                new_tokens.append(token[2:])\n        else:\n            new_tokens.append(token)\n\n    return \" \".join(new_tokens)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"def evaluate_randomly(encoder, decoder, dataset, device, n=10):\n    # n개 확인.\n    for i in range(n):\n        idx = random.randint(0, len(dataset))\n        x, y = dataset[idx]\n        q = dataset.tokenizer.decode(x.flatten().tolist())\n        a = dataset.tokenizer.decode(y.flatten().tolist())\n        print(\"질문(정답):\", handle_special_tokens(q))\n        print(\"답변(정답):\", handle_special_tokens(a))\n\n        # 추론\n        output_words, atten_weights = evaluate(encoder, decoder,\n                                              x.to(device),\n                                              dataset, device, MAX_LENGTH)\n        \n        output_sentence = ' '.join(output_words[:-1])\n        print(\"답변(예측):\", handle_special_tokens(output_sentence))\n        print(\"=\"*50)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<InteractiveEditor 
+  referenceCode={"evaluate_randomly(encoder, decoder, dataset, device, n=10)"}
+  expectedOutput={""}
+  whyMessage=""
+/>
+
+<SummaryBox 
+  title="Attention Mechanism 핵심 요약"
+  points={[
+    "기존 Seq2Seq 모델은 고정된 크기의 Context Vector에 모든 정보를 압축하다 보니, 문장이 길어질수록 초반부 정보가 손실되는 문제가 있습니다.",
+    "Attention 기법은 디코더가 다음 단어를 예측할 때 인코더의 '어떤 부분(어느 단어)'에 집중(Attention)해야 할지를 계산해 참고하는 방식입니다.",
+    "Attention Score를 계산하여 Attention Weight(가중치)를 구하고, 이를 인코더의 Hidden State들에 곱해 Attention Value(보정된 Context Vector)를 생성합니다.",
+    "이를 통해 번역이나 답변 생성 시 입력 문장의 관련 부분을 효과적으로 참조할 수 있어, 모델의 성능이 비약적으로 상승했습니다."
+  ]}
+/>
+
+## 📖 핵심 용어 사전
+
+<Glossary 
+  terms={[
+    { term: "Attention Mechanism (어텐션 메커니즘)", definition: "출력 단어를 예측할 때, 입력 문장 전체 중 해당 예측과 가장 연관성이 높은 단어에 '집중(Attention)'해서 가중치를 주는 기법." },
+    { term: "Attention Score", definition: "디코더의 현재 상태와 인코더의 각 상태(단어)가 얼마나 연관되어 있는지를 수치화한 값." },
+    { term: "Attention Weight", definition: "Attention Score에 Softmax를 취해 0~1 사이의 확률값(가중치)으로 변환한 것. (모든 가중치의 합은 1이 됩니다)" },
+    { term: "Attention Value", definition: "인코더의 각 출력값(Hidden State)에 Attention Weight를 곱해 모두 더한 최종 값으로, 디코더가 참고할 동적인 Context Vector 역할을 합니다." }
+  ]}
+/>
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "기존 Seq2Seq 모델의 단점(문장이 길어지면 성능 하락)을 극복하기 위해, 디코더가 단어를 생성할 때마다 인코더의 입력 시퀀스 중 '어느 부분에 집중해야 할지'를 계산해 참고하는 기법은?",
+      options: ["Dropout (드롭아웃)", "Attention Mechanism (어텐션 메커니즘)", "Teacher Forcing (교사 강요)", "Word Embedding (워드 임베딩)"],
+      correctAnswer: "Attention Mechanism (어텐션 메커니즘)",
+      explanation: "Attention 기법은 고정된 컨텍스트 벡터의 한계를 넘어, 입력 문장에서 현재 생성할 단어와 관련된 부분에만 집중적으로 가중치를 두어 정보를 가져옵니다."
+    },
+    {
+      question: "디코더의 현재 상태(hidden state)와 인코더의 각 상태가 얼마나 유사한지를 나타내는 Attention Score에 Softmax 함수를 적용하여 얻게 되는, 0과 1 사이의 확률값(합이 1)을 무엇이라고 하나요?",
+      options: ["Attention Value", "Attention Weight", "Context Vector", "Embedding Vector"],
+      correctAnswer: "Attention Weight",
+      explanation: "Attention Score에 Softmax를 적용하여 얻는 가중치를 Attention Weight라고 부르며, 이를 통해 어떤 단어에 얼만큼 집중할지 결정합니다."
+    },
+    {
+      question: "Attention 메커니즘이 적용된 Seq2Seq 모델에서, 디코더가 다음 단어를 예측하기 위해 최종적으로 사용하는 입력(Feature)의 구성 요소로 올바른 것은?",
+      options: [
+        "이전 시점의 출력 단어의 임베딩 벡터와 어텐션 밸류(Attention Value)를 결합하여 사용한다.",
+        "인코더의 첫 번째 단어의 임베딩 벡터만 사용한다.",
+        "오로지 디코더 자신의 Hidden State만 사용한다.",
+        "임의의 노이즈 값을 추가하여 사용한다."
+      ],
+      correctAnswer: "이전 시점의 출력 단어의 임베딩 벡터와 어텐션 밸류(Attention Value)를 결합하여 사용한다.",
+      explanation: "디코더는 이전에 생성된 단어의 정보(입력 임베딩)와 인코더에서 집중할 부분을 계산해 얻은 Attention Value를 합쳐 다음 단어를 추론합니다."
+    }
+  ]}
+/>

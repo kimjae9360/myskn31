@@ -1,0 +1,1 @@
+export default function Page() { return <div style={{padding: '2rem'}}><h1>딕셔너리 생성 (준비 중인 학습)</h1></div>; }

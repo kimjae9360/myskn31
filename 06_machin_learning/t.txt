@@ -1,0 +1,11 @@
+가상환경을 만들 working directory(project root) 로 이동해서 터미널에서 가상환경 생성
+uv  venv  .venv  --python=3.13
+
+ctrl + shift + p
+
+Python 인터프리터 선택 -> .venv  (작업영역)
+
+uv pip install ipykernel
+이걸 설치해야 주피터 노트북을 사용할 수 있다.
+
+

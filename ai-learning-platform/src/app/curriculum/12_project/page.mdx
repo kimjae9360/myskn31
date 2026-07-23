@@ -1,0 +1,94 @@
+import { InteractiveEditor } from "@/components/interactive-editor";
+import { SummaryBox } from "@/components/summary-box";
+import { Accordion } from "@/components/accordion";
+
+# Chapter 12. 미니 프로젝트: PDF Q&A 챗봇 만들기
+
+<SummaryBox title="핵심 요약" points={[
+  "지금까지 배운 LangChain, Vector DB, RAG 개념을 통합하여 실제 PDF 문서 기반 Q&A 챗봇을 완성합니다."
+]} />
+
+## 🎯 1. 프로젝트 목표
+
+사내 취업규칙이나 매뉴얼 등 방대한 PDF 문서를 기반으로, 임직원의 질문에 정확하게 답변하고 근거가 되는 문서 출처를 제공하는 RAG 기반 챗봇 시스템을 구축합니다.
+
+### 아키텍처 (Architecture)
+1. **문서 로드**: `PyPDFLoader`를 이용해 PDF 파일 로드
+2. **청킹**: `RecursiveCharacterTextSplitter`로 문서를 적절한 크기로 분할
+3. **임베딩 및 저장**: `OpenAIEmbeddings`로 벡터화하여 `Chroma` Vector DB에 저장
+4. **검색 및 생성**: 질문이 들어오면 Retriever가 문서를 검색하고, LLM이 프롬프트를 바탕으로 답변을 생성
+
+---
+
+## 💻 2. 전체 코드 통합 (End-to-End)
+
+<Accordion title="설치해야 할 패키지 목록" defaultOpen={true}>
+
+```bash
+pip install langchain langchain-openai chromadb pypdf tiktoken
+```
+
+</Accordion>
+
+아래 코드는 프로젝트의 전체 흐름을 담고 있습니다. Interactive Editor에서 코드를 확인하고 전체 파이프라인의 흐름을 복습해보세요.
+
+<InteractiveEditor 
+  referenceCode={`import os
+from langchain_community.document_loaders import PyPDFLoader
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_openai import OpenAIEmbeddings, ChatOpenAI
+from langchain_community.vectorstores import Chroma
+from langchain_core.prompts import PromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_core.output_parsers import StrOutputParser
+
+# 1. 문서 로드 및 분할 (가상의 PDF 대체 텍스트 사용)
+# loader = PyPDFLoader("company_manual.pdf")
+# docs = loader.load()
+# 실제 환경에서는 위 코드를 사용합니다. 여기서는 텍스트로 대체합니다.
+raw_text = "제 1조: 직원의 정규 출근 시간은 오전 9시이며, 퇴근 시간은 오후 6시입니다.\\n제 2조: 연차는 입사 후 1년이 지나면 15일이 부여됩니다."
+text_splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=10)
+chunks = text_splitter.split_text(raw_text)
+
+# 2. 임베딩 및 Vector DB 생성
+embeddings = OpenAIEmbeddings()
+vectorstore = Chroma.from_texts(chunks, embeddings)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 1})
+
+# 3. 프롬프트 및 LLM 설정
+prompt_template = """다음 문맥(Context)을 바탕으로 질문(Question)에 답하세요.
+문맥에 없는 내용은 대답하지 마세요.
+
+Context: {context}
+
+Question: {question}
+Answer:"""
+prompt = PromptTemplate.from_template(prompt_template)
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
+
+# 4. RAG 체인 구성 (LCEL)
+def format_docs(docs):
+    return "\\n\\n".join(doc.page_content for doc in docs)
+
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt
+    | llm
+    | StrOutputParser()
+)
+
+# 5. 질문 실행
+question = "정규 출근 시간이 언제야?"
+response = rag_chain.invoke(question)
+print(f"질문: {question}\\n답변: {response}")
+`}
+  expectedOutput={`질문: 정규 출근 시간이 언제야?
+답변: 직원의 정규 출근 시간은 오전 9시입니다.`}
+  whyMessage={`위 코드는 RAG의 핵심 과정(Load -> Split -> Embed -> Store -> Retrieve -> Generate)을 LCEL 체인으로 깔끔하게 엮어낸 전형적인 프로덕션 레벨 코드의 축소판입니다.`}
+/>
+
+---
+
+## 🎉 마무리
+
+축하합니다! 여러분은 이제 단순한 API 호출을 넘어, 방대한 문서를 다루고 환각 현상을 억제하며 스스로 판단하는 AI 시스템을 설계할 수 있는 역량을 갖추었습니다. 이 기본기를 바탕으로 더 발전된 Agentic AI의 세계로 나아가시길 응원합니다!

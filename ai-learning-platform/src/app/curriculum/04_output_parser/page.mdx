@@ -1,0 +1,426 @@
+﻿import { InteractiveEditor } from '@/components/interactive-editor';
+import { QuizModule } from '@/components/quiz-module';
+import { SummaryBox } from '@/components/summary-box';
+import { Accordion } from '@/components/accordion';
+
+# ✂️ 제 4장: Output Parser (출력 파서)
+
+이 장에서는 AI의 자유분방한 줄글 응답(String)을 우리가 다루기 쉬운 파이썬 데이터 형태(리스트, 딕셔너리)로 완벽하게 통제하고 잘라내는 **출력 파서(Output Parser)** 기법을 마스터합니다.
+
+---
+
+## 🛠️ 1. 환경 세팅 및 필수 라이브러리
+
+이번 장의 핵심인 `Pydantic` 파서는 최신 데이터 검증 라이브러리입니다.
+
+<Accordion title="클릭하여 필수 패키지 확인하기" defaultOpen={false}>
+
+```bash
+# pydantic 패키지가 없다면 설치해주세요 (보통 langchain 설치 시 자동 설치됩니다)
+pip install pydantic
+```
+
+</Accordion>
+
+---
+
+## 📖 2. 심층 이론: 출력 파서의 존재 이유
+
+<Accordion title="구조화된 출력(Structured Output)의 필요성" defaultOpen={true}>
+
+### ① 줄글(String)의 한계와 비구조적 데이터
+우리가 "사과의 색깔은 뭐야?" 라고 물었을 때, AI는 단순히 "빨강" 이라고 대답하지 않고 "사과의 색깔은 품종에 따라 다르지만 기본적으로 빨강색입니다. 도움이 되셨나요?" 라고 **자연어 텍스트**로 대답합니다. 사람이 읽기엔 좋지만, 만약 이 결과를 소프트웨어 시스템이나 데이터베이스에 연동하려면 기계가 읽을 수 있는(Machine-readable) **정형 데이터(JSON, XML 등)**가 필수적입니다. 단순 프롬프팅만으로는 LLM이 불필요한 설명을 덧붙이거나 Key 이름을 임의로 바꾸는 문제를 막을 수 없습니다.
+
+### ② 출력 파서 (Output Parser)의 마법
+출력 파서는 비구조적 텍스트 데이터를 구조화된 데이터로 변환하는 핵심 도구로, 크게 두 가지 일을 합니다:
+1. **가이드라인 몰래 찔러넣기 (Format Instructions)**: 프롬프트 뒤에 "반드시 리스트 형태로 대답해!", "친절한 인사말 다 빼고 JSON으로만 대답해!" 라는 지시사항을 LLM이 이해할 수 있는 스키마 형태로 자동 삽입합니다. (`get_format_instructions()` 활용)
+2. **진짜 데이터로 변환 (Parsing)**: LLM이 뱉어낸 문자열 덩어리에서 진짜 파이썬 객체(리스트 `[]`, 딕셔너리 `{}`)만 정규식 등으로 추출하고 정제해 줍니다. (`parse()` 활용)
+
+### ③ 에러 핸들링과 Retry Parser (재시도 파서)
+LLM이 가끔 괄호를 빼먹거나 타입을 틀리는 등 파싱 에러(Parsing Error)를 발생시킬 수 있습니다. 이때 **Retry Parser**를 사용하면, 원본 프롬프트, 잘못된 출력 결과, 발생한 에러 메시지를 모아서 LLM에게 다시 전달합니다. "네가 출력한 데이터에서 이런 에러가 났으니 수정해서 다시 보내라"고 지시(Auto-correction)하여 시스템의 안정성을 크게 높입니다.
+
+</Accordion>
+
+<Accordion title="Pydantic: 궁극의 JSON 추출기와 스트리밍" defaultOpen={false}>
+
+### ① Pydantic 이란?
+파이썬에서 데이터의 형태(Schema)와 타입(숫자인지, 문자인지)을 엄격하게 정의하고 검사(Validation)하는 강력한 라이브러리입니다.
+
+### ② PydanticOutputParser의 위력
+단순히 클래스를 만들어 "난 이름(문자열), 나이(숫자), 취미(리스트)가 필요해" 라고 껍데기를 짜두면, Pydantic 파서가 알아서 AI에게 그 구조에 딱 맞는 JSON을 생성하라는 프롬프트를 주입합니다. 반환된 데이터가 스키마에 맞는지 자동으로 검증하며, "서른 살" 이라는 문자를 뱉으면 에러를 뿜어냅니다. 이는 **완벽한 JSON**을 얻어내는 실무 표준 방법입니다.
+
+### ③ 모델 자체에 출력 형식 강제하기 (`with_structured_output`)
+최신 LangChain과 GPT 모델에서는 파서를 체인에 탈부착하는 것을 넘어, 모델 객체 자체에 `with_structured_output(Pydantic모델)`을 선언하여 **모델 레벨에서 출력 형식을 강제**할 수도 있습니다. 
+
+### ④ Streaming (스트리밍) 방식 응답 처리
+- **비 스트리밍 (`invoke`)**: LLM이 모든 텍스트 생성을 완료할 때까지 기다렸다가 한 번에 결과를 반환합니다. (배치 처리, 정형 데이터 파싱에 적합)
+- **스트리밍 (`stream`)**: 토큰(Token)이 생성되는 즉시 순차적으로 Generator를 반환합니다. 챗봇 UI에서 글자가 타자기를 치듯 실시간으로 출력되게 할 때 필수적인 기술입니다.
+
+</Accordion>
+
+---
+
+## 📚 3. 주요 함수 사전 (Function Dictionary)
+
+<Accordion title="Parser 관련 핵심 함수 및 클래스 백과사전">
+
+| 클래스 / 함수명 | 역할 및 상세 설명 |
+|----------------|----------------------------------|
+| `StrOutputParser` | 가장 단순한 파서로, 복잡한 메타데이터(토큰 수 등)를 버리고 순수 텍스트(문자열)만 쏙 뽑아냅니다. (이전 장의 `.content` 와 같은 역할) |
+| `CommaSeparatedListOutputParser` | AI의 대답이 "사과, 바나나, 포도" 형태일 때, 이를 파이썬의 리스트 `['사과', '바나나', '포도']` 객체로 예쁘게 썰어줍니다. |
+| `PydanticOutputParser` | Pydantic의 BaseModel 클래스를 던져주면, AI가 해당 클래스 구조에 딱 맞는 JSON 객체를 내뱉도록 강제합니다. 실무 사용량 1위 파서입니다. |
+| `.get_format_instructions()` | 파서 객체가 내장하고 있는 "너 이렇게 대답해야 해!" 라는 긴 규칙 안내문을 텍스트로 뽑아줍니다. 이 텍스트를 프롬프트에 섞어 넣어야 합니다. |
+
+</Accordion>
+
+---
+
+## 💻 4. 실전 코드 작성: 주제별 원본 코드와 주석 해설
+
+출력 파서의 대표적인 4가지 종류를 실제 코드와 함께 살펴봅시다.
+
+### 4-1. StrOutputParser (문자열 파서)
+
+가장 기본이 되는 파서로, LLM이 반환하는 복잡한 메타데이터(토큰 사용량 등)를 제거하고 순수 텍스트(content)만 추출합니다.
+
+<InteractiveEditor 
+  referenceCode={`from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI
+from langchain_core.output_parsers import StrOutputParser
+
+prompt = ChatPromptTemplate.from_template(
+    template="한국의 {topic}에 관련된 속담 {count}개를 알려줘. 목록형식으로 출력해줘."
+)
+model = ChatOpenAI(model="gpt-5.4-mini")
+parser = StrOutputParser()
+
+# 체인 연결: 프롬프트 -> 모델 -> 문자열 파서
+query = prompt.invoke({"topic": "호랑이", "count": 3})
+response = model.invoke(query)
+
+print("파서를 안 거친 객체 형태:", type(response))
+print("---")
+# 파서 적용
+res_str = parser.invoke(response)
+print("파서를 거친 최종 형태:", type(res_str))
+print(res_str)`}
+  expectedOutput={`파서를 안 거친 객체 형태: <class 'langchain_core.messages.ai.AIMessage'>
+---
+파서를 거친 최종 형태: <class 'str'>
+1. 호랑이에게 물려 가도 정신만 차리면 산다
+2. 호랑이 굴에 가야 호랑이를 잡는다
+3. 호랑이도 제 말 하면 온다`}
+  whyMessage=""
+/>
+
+### 4-2. CommaSeparatedListOutputParser (리스트 파서)
+
+AI에게 쉼표로 구분하여 대답하게 한 뒤, 이를 파이썬의 리스트(List) 객체로 변환합니다.
+
+<InteractiveEditor 
+  referenceCode={`from langchain_core.output_parsers import CommaSeparatedListOutputParser
+from langchain_core.prompts import PromptTemplate
+from langchain_openai import ChatOpenAI
+
+llm = ChatOpenAI(model="gpt-5.4-mini")
+parser = CommaSeparatedListOutputParser()
+
+# 파서의 안내문을 프롬프트에 삽입해야 합니다.
+instructions = parser.get_format_instructions()
+
+prompt = PromptTemplate(
+    template="{subject}에 해당하는 한국 과일 3가지를 알려줘.\\n\\n{format_instructions}",
+    input_variables=["subject"],
+    partial_variables={"format_instructions": instructions}
+)
+
+chain = prompt | llm | parser
+
+result = chain.invoke({"subject": "여름"})
+print("데이터 타입:", type(result))
+print("데이터 내용:", result)
+print("첫 번째 요소:", result[0])`}
+  expectedOutput={`데이터 타입: <class 'list'>
+데이터 내용: ['수박', '참외', '복숭아']
+첫 번째 요소: 수박`}
+  whyMessage=""
+/>
+
+### 4-3. JsonOutputParser (JSON 파서)
+
+AI의 출력을 JSON 포맷으로 강제하고, 파이썬의 딕셔너리(Dictionary)로 변환합니다.
+
+<InteractiveEditor 
+  referenceCode={`from langchain_core.output_parsers import JsonOutputParser
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_openai import ChatOpenAI
+
+parser = JsonOutputParser()
+
+prompt = ChatPromptTemplate(
+    messages=[
+        ("system", "output format: {output_format}"),
+        ("user", "{query}")
+    ],
+    partial_variables={"output_format": parser.get_format_instructions()}
+)
+model = ChatOpenAI(model="gpt-5.4-mini")
+
+# 체인 연결
+chain = prompt | model | parser
+final_answer = chain.invoke({"query": "이순신 장군에 대한 정보를 name, age, address를 키로 하여 작성해줘."})
+
+print("타입:", type(final_answer))
+print("내용:", final_answer)`}
+  expectedOutput={`타입: <class 'dict'>
+내용: {'name': '이순신', 'age': 54, 'address': '조선'}`}
+  whyMessage=""
+/>
+
+### 4-4. PydanticOutputParser (Pydantic 구조 파서)
+
+가장 강력하고 실무에서 많이 쓰이는 파서입니다. Pydantic 클래스를 설계하여 데이터의 타입과 구조를 완벽하게 통제합니다.
+
+<InteractiveEditor 
+  referenceCode={`from pydantic import BaseModel, Field
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import PydanticOutputParser
+from langchain_openai import ChatOpenAI
+
+# 1. Pydantic을 이용해 우리가 원하는 데이터 뼈대(Schema) 설계
+class PersonInfoSchema(BaseModel):
+    name: str = Field(description="조회한 사람의 이름")
+    yob: int = Field(description="조회한 사람의 출생 년도. 모를 경우는 -1을 대입")
+    yod: int = Field(description="조회한 사람의 사망 년도. 모를 경우는 -1을 대입")
+    profile: str = Field(description="조회한 사람의 주요 업적 소개")
+
+# 2. Pydantic 파서 생성
+parser = PydanticOutputParser(pydantic_object=PersonInfoSchema)
+
+# 3. 프롬프트와 체인 조립
+prompt = ChatPromptTemplate(
+    messages=[
+        ("system", "당신은 역사 전문가입니다. 다음 출력 형식에 맞춰 답변해주세요.\\n{output_format}"),
+        ("user", "{query}")
+    ],
+    partial_variables={"output_format": parser.get_format_instructions()}
+)
+model = ChatOpenAI(model="gpt-5.4-mini")
+chain = prompt | model | parser
+
+# 4. 결과 출력
+final_answer = chain.invoke({"query": "세종대왕에 대해 알려줘."})
+
+print("타입:", type(final_answer))
+print("이름 속성 접근:", final_answer.name)
+print("업적:", final_answer.profile)`}
+  expectedOutput={`타입: <class '__main__.PersonInfoSchema'>
+이름 속성 접근: 세종대왕
+업적: 조선의 제4대 왕으로 훈민정음을 창제하고 과학과 문화를 크게 발전시켰습니다.`}
+  whyMessage=""
+/>
+
+---
+
+
+
+---
+
+## 💡 6. 핵심 요약 및 PDF 저장 (Summary)
+
+<SummaryBox 
+  title="제 4장 요약 및 핵심 코드 노트"
+  points={[
+    "출력 파서(Output Parser)는 AI의 길고 장황한 문자열(String)을 우리가 쓰기 편한 리스트(List)나 JSON 딕셔너리로 예쁘게 잘라내 준다.",
+    "CommanSeparatedListOutputParser는 단어 나열을 파이썬 배열로 바꿀 때 사용한다.",
+    "PydanticOutputParser는 가장 강력하며, 데이터 스키마와 타입을 완벽하게 강제할 수 있다.",
+    "파서가 제대로 동작하려면 파서의 '강제 안내문(format_instructions)'을 프롬프트 안에 몰래 숨겨서 AI에게 보내야 한다.",
+    "[핵심 코드] chain = prompt | llm | output_parser"
+  ]}
+/>
+
+---
+
+## 🧩 실전 지식 점검 퀴즈
+
+<QuizModule 
+  questionBank={[
+    {
+      question: "출력 파서(Output Parser)를 사용하는 가장 궁극적인 목적은 무엇인가요?",
+      options: [
+        { id: "1", text: "AI가 생성한 단순 문자열(String)을 프로그램이나 DB에서 다루기 쉬운 구조화된 데이터(List, JSON 등)로 변환하기 위해", isCorrect: true, explanation: "정답입니다! 코딩(자동화)을 하려면 문자열이 아닌 데이터 구조 객체가 필요합니다." },
+        { id: "2", text: "AI의 대답 속도를 2배 이상 빠르게 올리기 위해", isCorrect: false, explanation: "속도와는 무관합니다." },
+        { id: "3", text: "AI가 오타를 내면 알아서 수정해주기 위해", isCorrect: false, explanation: "오타 수정 기능은 없습니다." },
+        { id: "4", text: "요금을 반값으로 줄이기 위해", isCorrect: false, explanation: "요금과는 무관합니다." }
+      ]
+    },
+    {
+      question: "가장 단순하게 텍스트 메타데이터(토큰 수 등)를 다 날려버리고 오직 순수한 답변 텍스트만 쏙 뽑아내 주는 파서의 이름은?",
+      options: [
+        { id: "1", text: "SimpleParser", isCorrect: false, explanation: "없는 클래스입니다." },
+        { id: "2", text: "StrOutputParser", isCorrect: true, explanation: "정답입니다! String(문자열)의 약자인 StrOutputParser는 가장 흔하게 쓰이는 기본 가위입니다." },
+        { id: "3", text: "CommaSeparatedListOutputParser", isCorrect: false, explanation: "리스트로 잘라주는 파서입니다." },
+        { id: "4", text: "PydanticOutputParser", isCorrect: false, explanation: "JSON으로 뽑아주는 복잡한 파서입니다." }
+      ]
+    },
+    {
+      question: "AI에게 '서울, 부산, 대구' 처럼 콤마로 단어를 나열하게 한 뒤, 이를 파이썬의 리스트 `['서울', '부산', '대구']` 로 변환하고 싶을 때 쓰는 파서는?",
+      options: [
+        { id: "1", text: "ListOutputParser", isCorrect: false, explanation: "이름이 살짝 다릅니다." },
+        { id: "2", text: "CommaSeparatedListOutputParser", isCorrect: true, explanation: "정답입니다! 콤마(Comma)로 분리된(Separated) 리스트 파서입니다." },
+        { id: "3", text: "JsonOutputParser", isCorrect: false, explanation: "이건 JSON 구조에 쓰입니다." },
+        { id: "4", text: "TextParser", isCorrect: false, explanation: "없는 파서입니다." }
+      ]
+    },
+    {
+      question: "출력 파서를 사용할 때, AI가 파서가 원하는 양식대로 대답하도록 '안내문/규칙'을 몰래 프롬프트에 끼워넣어야 합니다. 이 규칙 문자열을 뽑아내는 메서드 이름은?",
+      options: [
+        { id: "1", text: "get_rules()", isCorrect: false, explanation: "없는 메서드입니다." },
+        { id: "2", text: "print_instructions()", isCorrect: false, explanation: "없는 메서드입니다." },
+        { id: "3", text: "get_format_instructions()", isCorrect: true, explanation: "정답입니다! 포맷(형식)에 대한 지시사항(instructions)을 문자열로 가져옵니다." },
+        { id: "4", text: "make_json()", isCorrect: false, explanation: "없는 메서드입니다." }
+      ]
+    },
+    {
+      question: "회원가입 폼을 채우기 위해 이름(문자열), 나이(정수), 성별(문자열)이 정확히 들어간 복잡한 형태의 JSON 객체를 AI로부터 오류 없이 뽑아내고 싶습니다. 어떤 기술이 가장 추천되나요?",
+      options: [
+        { id: "1", text: "StrOutputParser를 쓰고 파이썬 split()으로 자른다.", isCorrect: false, explanation: "문자열 처리가 너무 복잡해지고 에러가 잘 납니다." },
+        { id: "2", text: "PydanticOutputParser", isCorrect: true, explanation: "정답입니다! Pydantic은 데이터 타입과 구조를 강제하고 검증하는 완벽한 솔루션입니다." },
+        { id: "3", text: "CommaSeparatedListOutputParser", isCorrect: false, explanation: "구조가 복잡한 JSON 객체엔 못 씁니다." },
+        { id: "4", text: "수작업으로 엑셀에 옮긴다.", isCorrect: false, explanation: "자동화의 목적에 어긋납니다." }
+      ]
+    },
+    {
+      question: "PromptTemplate의 매개변수 중 하나로, 프롬프트를 렌더링(invoke)하기 전 시점에 미리 특정 변수값을 꽂아 넣을 때 사용하는 파라미터는?",
+      options: [
+        { id: "1", text: "partial_variables", isCorrect: true, explanation: "정답입니다! get_format_instructions() 같은 긴 안내문을 미리 세팅해 둘 때 아주 유용합니다." },
+        { id: "2", text: "input_variables", isCorrect: false, explanation: "이건 invoke 할 때 동적으로 받을 변수들입니다." },
+        { id: "3", text: "format_variables", isCorrect: false, explanation: "없는 파라미터입니다." },
+        { id: "4", text: "static_variables", isCorrect: false, explanation: "없는 파라미터입니다." }
+      ]
+    },
+    {
+      question: "Pydantic 모듈에서 우리가 원하는 데이터 구조의 뼈대(클래스)를 정의할 때 상속받아야 하는 핵심 부모 클래스는 무엇인가요?",
+      options: [
+        { id: "1", text: "LangChainModel", isCorrect: false, explanation: "없는 클래스입니다." },
+        { id: "2", text: "BaseModel", isCorrect: true, explanation: "정답입니다! Pydantic의 BaseModel을 상속받아 필드들을 정의합니다." },
+        { id: "3", text: "StructModel", isCorrect: false, explanation: "없는 클래스입니다." },
+        { id: "4", text: "DataClass", isCorrect: false, explanation: "파이썬 기본 모듈이며 Pydantic과는 다릅니다." }
+      ]
+    },
+    {
+      question: "만약 AI가 파서의 지시(예: JSON으로 대답해라)를 무시하고 또 장황한 줄글을 내뱉었다면, LangChain 파서 단계에서 주로 어떤 일이 벌어질까요?",
+      options: [
+        { id: "1", text: "AI의 잘못된 대답이 그대로 DB에 저장된다.", isCorrect: false, explanation: "파서가 막아섭니다." },
+        { id: "2", text: "파서가 파싱에 실패하여 파이썬 에러(Exception)를 뿜어낸다.", isCorrect: true, explanation: "정답입니다! 파서의 정규표현식이나 Pydantic 검증 로직이 실패하여 에러가 발생합니다. (이를 잡아서 재시도시키는 RetryParser 테크닉도 있습니다)" },
+        { id: "3", text: "컴퓨터가 꺼진다.", isCorrect: false, explanation: "단순 에러일 뿐입니다." },
+        { id: "4", text: "파서가 AI를 해킹해서 고친다.", isCorrect: false, explanation: "그런 기능은 없습니다." }
+      ]
+    },
+    {
+      question: "체인(LCEL) 조립 시 `chain = prompt | llm | output_parser` 처럼 파서를 가장 맨 오른쪽에 두는 이유는 무엇인가요?",
+      options: [
+        { id: "1", text: "단순히 보기 좋아서", isCorrect: false, explanation: "논리적 순서가 있습니다." },
+        { id: "2", text: "프롬프트를 만들고 -> 모델이 문자열을 뱉어내면 -> 마지막에 그 문자열을 정제/변환해야 하기 때문이다.", isCorrect: true, explanation: "정답입니다! 파서는 LLM의 통문장 결과물을 받아 처리하는 맨 마지막 컨베이어 벨트 공정입니다." },
+        { id: "3", text: "파서를 맨 앞에 두면 파이썬이 고장나서", isCorrect: false, explanation: "에러가 나긴 하지만 근본적인 이유는 순서의 논리입니다." },
+        { id: "4", text: "모델보다 파서가 속도가 빠르기 때문", isCorrect: false, explanation: "속도와 무관합니다." }
+      ]
+    },
+    {
+      question: "Pydantic 클래스 내부에 각 필드(이름, 나이 등)의 세부 설명을 적어줄 때 사용하는 함수는 무엇인가요?",
+      options: [
+        { id: "1", text: "Comment()", isCorrect: false, explanation: "없는 함수입니다." },
+        { id: "2", text: "Field(description=\"...\")", isCorrect: true, explanation: "정답입니다! Pydantic의 Field 함수를 쓰면 AI에게 '이 변수에는 어떤 종류의 데이터가 들어가야 하는지' 힌트를 명확히 줄 수 있습니다." },
+        { id: "3", text: "Desc()", isCorrect: false, explanation: "없는 함수입니다." },
+        { id: "4", text: "Note()", isCorrect: false, explanation: "없는 함수입니다." }
+      ]
+    },
+    {
+      question: "출력 파서를 사용하지 않고, 챗봇 웹사이트(UI) 화면에 AI의 대답을 그냥 그대로 보여주려고 합니다. 이때도 PydanticOutputParser가 필수일까요?",
+      options: [
+        { id: "1", text: "네, 무조건 필수입니다.", isCorrect: false, explanation: "UI 출력용으론 과합니다." },
+        { id: "2", text: "아니요, 단순히 사람에게 보여주는 텍스트 용도라면 파서를 쓰지 않거나 StrOutputParser 정도만 쓰면 됩니다.", isCorrect: true, explanation: "정답입니다! 복잡한 파서는 '코드에서 데이터를 2차 가공'할 때 필요한 것입니다." }
+      ]
+    },
+    {
+      question: "다음 중 `output_parser.get_format_instructions()` 메서드가 리턴하는 값의 데이터 형태(Type)는 무엇인가요?",
+      options: [
+        { id: "1", text: "List", isCorrect: false, explanation: "문자열입니다." },
+        { id: "2", text: "JSON", isCorrect: false, explanation: "문자열입니다." },
+        { id: "3", text: "String (긴 텍스트 문자열)", isCorrect: true, explanation: "정답입니다! 길고 복잡한 안내사항이 담긴 순수 텍스트(String)가 반환되며, 이를 프롬프트에 섞습니다." },
+        { id: "4", text: "Boolean", isCorrect: false, explanation: "참/거짓이 아닙니다." }
+      ]
+    },
+    {
+      question: "`CommaSeparatedListOutputParser`를 사용했을 때, AI가 'A, B, C' 라고 대답했다면 최종적으로 변환되어 파이썬 변수에 담기는 형태는?",
+      options: [
+        { id: "1", text: "['A', 'B', 'C']", isCorrect: true, explanation: "정답입니다! 파이썬의 List 구조로 각각 분리되어 담깁니다." },
+        { id: "2", text: "\"['A', 'B', 'C']\"", isCorrect: false, explanation: "양끝의 따옴표 때문에 여전히 문자열이 됩니다." },
+        { id: "3", text: "{'1': 'A', '2': 'B'}", isCorrect: false, explanation: "딕셔너리 구조가 아닙니다." },
+        { id: "4", text: "'A B C'", isCorrect: false, explanation: "콤마를 제거한 문자열이 아닙니다." }
+      ]
+    },
+    {
+      question: "LangChain의 Output Parser들은 내부적으로 무엇을 분석하여 AI의 문장에서 JSON이나 리스트를 뜯어내는 것일까요?",
+      options: [
+        { id: "1", text: "정규표현식(Regex)과 JSON 파싱 로직", isCorrect: true, explanation: "정답입니다! 문자열 앞뒤에 붙은 쓰레기 텍스트를 정규식으로 날려버리고 핵심 괄호 {} 내부만 파싱합니다." },
+        { id: "2", text: "고성능 딥러닝 카메라", isCorrect: false, explanation: "시각적 도구가 아닙니다." },
+        { id: "3", text: "암호 해독기", isCorrect: false, explanation: "보안 기술이 아닙니다." },
+        { id: "4", text: "음성 인식 모듈", isCorrect: false, explanation: "음성과 무관합니다." }
+      ]
+    },
+    {
+      question: "다음 코드의 빈칸을 채우세요. `chain = prompt | llm | ____` (단순히 문자열로만 결과를 얻고 싶을 때)",
+      options: [
+        { id: "1", text: "StrOutputParser()", isCorrect: true, explanation: "정답입니다! 가장 기본적이고 가벼운 문자열 파서입니다." },
+        { id: "2", text: "Pydantic()", isCorrect: false, explanation: "단순 문자열용이 아닙니다." },
+        { id: "3", text: "ListParser()", isCorrect: false, explanation: "리스트 변환용입니다." },
+        { id: "4", text: "Json()", isCorrect: false, explanation: "JSON 변환용입니다." }
+      ]
+    },
+    {
+      question: "Pydantic 클래스를 설계할 때, 필드 하나가 여러 개의 항목을 가질 수 있도록 리스트(배열) 구조로 선언하고 싶다면 파이썬의 어떤 타입을 명시해야 하나요?",
+      options: [
+        { id: "1", text: "List[str] 혹은 list[str]", isCorrect: true, explanation: "정답입니다! 문자열 리스트라면 List[str] 같은 타입 힌팅을 사용해야 Pydantic이 리스트를 강제합니다." },
+        { id: "2", text: "Array", isCorrect: false, explanation: "파이썬 기본 문법에선 Array란 단어를 잘 쓰지 않습니다." },
+        { id: "3", text: "String", isCorrect: false, explanation: "리스트가 아닙니다." },
+        { id: "4", text: "Tuple", isCorrect: false, explanation: "튜플은 값을 변경할 수 없는 구조체입니다." }
+      ]
+    },
+    {
+      question: "AI가 간혹 파서의 요구사항을 무시하고 형식이 깨진 데이터를 반환할 때, 에러를 내뿜는 대신 스스로 재시도(Retry)하여 고치게 만드는 파서 래퍼(Wrapper)의 이름은?",
+      options: [
+        { id: "1", text: "RetryOutputParser", isCorrect: true, explanation: "정답입니다! 파싱 실패 시 프롬프트를 다시 보내 '야, 양식 틀렸잖아. 다시 똑바로 보내' 라고 자동으로 혼내는 훌륭한 기능입니다." },
+        { id: "2", text: "FixParser", isCorrect: false, explanation: "없는 기능입니다." },
+        { id: "3", text: "LoopParser", isCorrect: false, explanation: "없는 기능입니다." },
+        { id: "4", text: "AutoParser", isCorrect: false, explanation: "없는 기능입니다." }
+      ]
+    },
+    {
+      question: "출력 파서를 적용한 체인의 invoke() 결과물은 파이썬 객체이므로, 데이터베이스 저장(예: MongoDB, MySQL)이나 엑셀 저장 등의 코딩 작업을 곧바로 이어서 할 수 있다.",
+      options: [
+        { id: "1", text: "거짓이다. 파서를 거쳐도 결국은 문자열이다.", isCorrect: false, explanation: "완벽한 파이썬 구조체로 변합니다." },
+        { id: "2", text: "참이다. 이것이 프로그래머가 출력 파서를 반드시 사용하는 가장 핵심 이유이다.", isCorrect: true, explanation: "정답입니다! 파서를 거치면 파이썬의 dict나 list가 되므로 코딩 자유도가 100% 보장됩니다." }
+      ]
+    },
+    {
+      question: "프롬프트 템플릿에 `{format_instructions}` 빈칸을 뚫지 않고도, 모델 자체의 기능만으로 완벽하게 JSON을 강제할 수 있는 OpenAI의 최신 기능 이름은?",
+      options: [
+        { id: "1", text: "OpenAI JSON Mode / Function Calling", isCorrect: true, explanation: "정답입니다! 요즘엔 프롬프트에 텍스트로 지시하지 않고 모델 자체의 기능(Function Calling)으로 완벽한 JSON을 뽑아내는 더 진보된 기법도 쓰입니다." },
+        { id: "2", text: "Excel Mode", isCorrect: false, explanation: "없는 기능입니다." },
+        { id: "3", text: "CSV Calling", isCorrect: false, explanation: "없는 기능입니다." },
+        { id: "4", text: "Pydantic Mode", isCorrect: false, explanation: "기능 이름이 다릅니다." }
+      ]
+    },
+    {
+      question: "StrOutputParser() 없이 체인을 `chain = prompt | llm` 으로만 묶어 invoke() 하면 결과물(result)은 어떤 타입의 객체로 나올까요?",
+      options: [
+        { id: "1", text: "String (문자열)", isCorrect: false, explanation: "파서를 안 거치면 문자열이 아닙니다." },
+        { id: "2", text: "AIMessage (토큰, 메타데이터 등이 전부 포함된 복잡한 랭체인 덩어리 객체)", isCorrect: true, explanation: "정답입니다! 그래서 귀찮은 메타데이터를 떼어내려고 항상 파이프의 마지막에 StrOutputParser()를 붙이는 것입니다." },
+        { id: "3", text: "List (리스트)", isCorrect: false, explanation: "리스트가 아닙니다." },
+        { id: "4", text: "Dictionary", isCorrect: false, explanation: "딕셔너리가 아닙니다." }
+      ]
+    }
+  ]}
+/>
+

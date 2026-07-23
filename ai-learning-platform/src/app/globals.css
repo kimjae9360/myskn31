@@ -1,0 +1,345 @@
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css');
+
+:root {
+  --background: #ffffff;
+  --foreground: #333333; /* Darker text for readability */
+  --primary: #FFB800; /* Mango Yellow */
+  --primary-foreground: #333333; /* Black text on yellow buttons */
+  --sidebar-bg: #FFFDF5;
+  --sidebar-border: #F0E6D2;
+  --card-bg: #ffffff;
+  --card-border: #F0E6D2;
+  --accent: #FFF8E1;
+  --accent-foreground: #333333;
+  --success: #FFB800;
+  --error: #FF4B4B;
+  --glass-bg: rgba(255, 255, 255, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.3);
+}
+
+html {
+  font-size: 18px; /* Globally increased base font size */
+}
+
+.dark {
+  --background: #1A1A1A;
+  --foreground: #F5F5F5;
+  --primary: #FFB800; /* Mango Yellow */
+  --primary-foreground: #111111;
+  --sidebar-bg: #222222;
+  --sidebar-border: #333333;
+  --card-bg: #222222;
+  --card-border: #333333;
+  --accent: #332B1A;
+  --accent-foreground: #FFB800;
+  --success: #FFB800;
+  --error: #FF4B4B;
+  --glass-bg: rgba(26, 26, 26, 0.7);
+  --glass-border: rgba(255, 255, 255, 0.1);
+}
+
+/* Print Styles for Summary PDF */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .summary-box, .summary-box * {
+    visibility: visible;
+  }
+  .summary-box {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    padding: 2rem;
+    background: #f8fafc !important; /* Ensure it looks good in light mode print */
+    color: #0f172a !important;
+    border-left: 4px solid #3b82f6 !important;
+  }
+  .print-button {
+    display: none !important;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-nunito), "NanumSquareRound", "Pretendard Variable", sans-serif;
+  transition: background-color 0.3s ease, color 0.3s ease;
+  line-height: 1.6; /* Tighter line height for compactness */
+  letter-spacing: -0.01em;
+}
+
+/* Typography Spacing for MDX Content */
+main p {
+  margin-bottom: 1.5rem;
+  font-size: 1.15rem; /* Increased size */
+  color: var(--foreground);
+  line-height: 1.8;
+}
+
+main h1 {
+  font-size: 2.75rem; /* Increased size */
+  font-weight: 800;
+  margin-top: 2.5rem;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--sidebar-border);
+  padding-bottom: 0.75rem;
+}
+
+main h2 {
+  font-size: 2rem; /* Increased size */
+  font-weight: 700;
+  margin-top: 3.5rem;
+  margin-bottom: 1.5rem;
+  color: var(--primary);
+}
+
+main h3 {
+  font-size: 1.5rem; /* Increased size */
+  font-weight: 700;
+  margin-top: 2.5rem;
+  margin-bottom: 1.25rem;
+}
+
+main ul, main ol {
+  margin-top: 0.75rem;
+  margin-bottom: 1.75rem;
+  padding-left: 1.75rem;
+}
+
+main li {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem; /* Increased size */
+}
+
+main hr {
+  margin: 3rem 0;
+  border: 0;
+  border-top: 1px solid var(--sidebar-border);
+}
+
+main blockquote {
+  border-left: 4px solid var(--primary);
+  padding-left: 1rem;
+  margin-bottom: 1.5rem;
+  color: var(--foreground);
+  opacity: 0.9;
+  background: var(--accent);
+  padding: 1rem;
+  border-radius: 0 0.5rem 0.5rem 0;
+}
+
+.glass-panel {
+  background: var(--glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+}
+
+.animated-gradient-text {
+  background: linear-gradient(90deg, #3b82f6, #8b5cf6, #ec4899);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  background-size: 200% auto;
+  animation: gradient 3s linear infinite;
+}
+
+@keyframes gradient {
+  0% { background-position: 0% center; }
+  100% { background-position: 200% center; }
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--sidebar-border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--primary);
+}
+
+/* ===== MDX Table Styles ===== */
+main table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 2px solid var(--sidebar-border);
+  border-radius: 0.6rem;
+  overflow: hidden;
+  margin: 1.5rem 0 2rem 0;
+  font-size: 1rem;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+}
+
+main thead {
+  background: linear-gradient(135deg, var(--primary) 0%, #8b5cf6 100%);
+}
+
+main thead th {
+  color: #ffffff !important;
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: 0.03em;
+  padding: 0.85rem 1.1rem;
+  text-align: left;
+  border-bottom: 2px solid rgba(255,255,255,0.2);
+  border-right: 1px solid rgba(255,255,255,0.15);
+  white-space: nowrap;
+}
+
+main thead th:last-child {
+  border-right: none;
+}
+
+main tbody tr {
+  transition: background 0.15s ease;
+}
+
+main tbody tr:nth-child(odd) {
+  background: var(--card-bg);
+}
+
+main tbody tr:nth-child(even) {
+  background: var(--accent);
+}
+
+main tbody tr:hover {
+  background: rgba(59, 130, 246, 0.08);
+}
+
+main tbody td {
+  padding: 0.8rem 1.1rem;
+  border-bottom: 1px solid var(--sidebar-border);
+  border-right: 1px solid var(--sidebar-border);
+  line-height: 1.6;
+  vertical-align: top;
+  color: var(--foreground);
+}
+
+main tbody td:last-child {
+  border-right: none;
+}
+
+main tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* code inside table cells */
+main td code, main th code {
+  background: rgba(59,130,246,0.12);
+  color: #3b82f6;
+  padding: 0.1em 0.4em;
+  border-radius: 0.25rem;
+  font-size: 0.9em;
+  font-family: "Consolas", "Fira Code", monospace;
+}
+
+/* ===== MDX Code Block Styles ===== */
+main pre {
+  border-radius: 0.5rem;
+  overflow: auto;
+  margin: 1rem 0 1.5rem 0;
+  background: #1e1e1e !important;
+  border: 1px solid #333;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  font-family: var(--font-jetbrains-mono), Consolas, monospace !important;
+}
+
+main code:not(pre code) {
+  background: var(--accent);
+  color: var(--primary);
+  padding: 0.15em 0.45em;
+  border-radius: 0.3rem;
+  font-size: 0.9em;
+  font-family: var(--font-jetbrains-mono), "Consolas", "Fira Code", monospace;
+  font-weight: 600;
+}
+
+/* Strong text color */
+main strong {
+  color: var(--foreground);
+  font-weight: 700;
+}
+
+main h4 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  margin-top: 2rem;
+  margin-bottom: 0.9rem;
+  color: var(--foreground);
+}
+
+/* ===== Responsive Styles (Mobile & Tablet) ===== */
+@media (max-width: 768px) {
+  .main-content-wrapper {
+    padding: 1rem !important;
+  }
+  
+  .sidebar-container {
+    position: fixed !important;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    width: 80vw !important;
+    max-width: 320px !important;
+    z-index: 100;
+    transform: translateX(0);
+    transition: transform 0.3s ease;
+  }
+
+  .sidebar-closed {
+    transform: translateX(-100%);
+  }
+
+  .sidebar-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(4px);
+    z-index: 90;
+    opacity: 1;
+    transition: opacity 0.3s ease;
+  }
+
+  .mobile-menu-btn {
+    display: flex !important;
+  }
+  
+  .toc-horizontal-container {
+    padding: 0.5rem 1rem !important;
+    gap: 0.5rem !important;
+  }
+  
+  .chat-widget-container {
+    bottom: 0 !important;
+    right: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-height: 100vh !important;
+    border-radius: 0 !important;
+    z-index: 9999 !important;
+  }
+}
+
+.mobile-menu-btn {
+  display: none;
+}
